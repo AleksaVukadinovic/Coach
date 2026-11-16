@@ -37,6 +37,18 @@
     <div id="dash" class="layout" hidden>
       <nav class="sidebar" id="sidebar" aria-label="Sections"></nav>
       <div class="content">
+      <section class="card profile" id="profile">
+        <div class="profile-head">
+          <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 19.5c1.2-3.4 3.9-5.2 7-5.2s5.8 1.8 7 5.2"/></svg></span>
+          <div class="profile-id">
+            <h2>Profile</h2>
+            <div class="muted" id="profile-facts"></div>
+          </div>
+          <button class="btn" id="btn-measure" type="button">+ Add measurement</button>
+        </div>
+        <div class="measure-grid" id="measure-grid"></div>
+      </section>
+
       <div class="toolbar" id="top">
         <div class="seg" id="ranges" role="tablist">
           <button data-range="7">7D</button>
@@ -144,6 +156,27 @@
       <div class="chart hr" id="wd-hr"></div>
     </div>
     <div id="wd-strength"></div>
+  </dialog>
+
+  <dialog id="measure-dialog">
+    <form method="dialog" class="dlg-head"><h3>Add measurement</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <form id="measure-form" class="measure-form">
+      <label>Measurement<select id="m-metric" required></select></label>
+      <label>Date<input type="date" id="m-date" required></label>
+      <label>Value<span class="with-unit"><input type="number" id="m-value" step="0.1" min="0" required inputmode="decimal"><span id="m-unit"></span></span></label>
+      <div class="dlg-actions"><button class="btn primary" type="submit">Save</button></div>
+    </form>
+    <p class="muted small">Weight, body fat and lean mass usually arrive from Apple Health. Use this for tape measurements, or for days your scale didn’t sync.</p>
+  </dialog>
+
+  <dialog id="history-dialog" class="wide">
+    <form method="dialog" class="dlg-head">
+      <div><div class="eyebrow">Measurement history</div><h3 id="h-title"></h3></div>
+      <button class="icon-btn" aria-label="Close">✕</button>
+    </form>
+    <div class="chart timeline" id="h-chart"></div>
+    <div class="card-head" style="margin:18px 0 6px"><h3>Entries</h3><button class="btn" id="h-add" type="button">+ Add</button></div>
+    <ul class="list" id="h-list"></ul>
   </dialog>
 
   <div class="toast" id="toast" hidden></div>

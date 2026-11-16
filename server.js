@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { db, DATA_DIR, getSetting, setSetting } from './lib/db.js';
+import { db, DATA_DIR, getSetting, setSetting, writeDaily, transaction, VISIBLE } from './lib/db.js';
 import { METRICS, CATEGORIES } from './lib/metrics.js';
 import { runImport } from './lib/runImport.js';
 import { sessionForWorkout, workoutIdsWithSets } from './lib/hevy.js';
@@ -66,7 +66,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/meta') return send(res, 200, meta());
 
   if (p === '/api/daily') {
-    const rows = db.prepare('SELECT date, metric, value FROM daily WHERE date BETWEEN ? AND ? ORDER BY date')
+    const rows = db.prepare(`SELECT date, metric, value FROM daily WHERE date BETWEEN ? AND ? AND ${VISIBLE} ORDER BY date`)
       .all(q.from || '0000-00-00', q.to || '9999-99-99');
     const series = {};
     for (const r of rows) (series[r.metric] ||= []).push([r.date, r.value]);
@@ -108,6 +108,54 @@ async function handleApi(req, res, url) {
     refreshExports();
     console.log(`[sync] ${result.points} points → ${result.values} daily values, ${result.workouts} workouts`);
     return send(res, 200, { ok: true, ...result });
+  }
+
+  if (p === '/api/profile') {
+    const body = METRICS.filter(m => m.category === 'body');
+    const series = {};
+    // Hidden readings are included (4th element true) so they can be reviewed and unhidden
+    for (const r of db.prepare(`SELECT date, metric, value, origin, NOT ${VISIBLE} AS hidden FROM daily WHERE metric IN (${body.map(() => '?').join(',')}) ORDER BY date`).all(...body.map(m => m.key))) {
+      (series[r.metric] ||= []).push([r.date, r.value, r.origin, !!r.hidden]);
+    }
+    return send(res, 200, {
+      dob: getSetting('profile_dob'),
+      sex: getSetting('profile_sex'),
+      metrics: body.map(({ key, label, unit, better, decimals, manual }) => ({ key, label, unit, better, decimals, manual: !!manual })),
+      series,
+    });
+  }
+
+  if (p === '/api/measurements' && req.method === 'PUT') {
+    const { date, metric, value } = await readJson(req);
+    const m = METRICS.find(x => x.key === metric && x.category === 'body');
+    const v = Number(value);
+    if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(v > 0)) return send(res, 400, { error: 'Need a date, a body measurement and a positive value' });
+    writeDaily([{ date, metric, value: v }], 'manual');
+    refreshExports();
+    return send(res, 200, { ok: true });
+  }
+
+  // Hide / unhide readings: { items: [{ date, metric }], hidden: true|false }
+  if (p === '/api/hidden' && req.method === 'PUT') {
+    const { items = [], hidden = true } = await readJson(req);
+    const add = db.prepare('INSERT OR IGNORE INTO hidden_readings (date, metric, hidden_at) VALUES (?, ?, ?)');
+    const del = db.prepare('DELETE FROM hidden_readings WHERE date = ? AND metric = ?');
+    const now = new Date().toISOString();
+    transaction(() => {
+      for (const { date, metric } of items) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^\w+$/.test(metric || '')) continue;
+        hidden ? add.run(date, metric, now) : del.run(date, metric);
+      }
+    });
+    refreshExports();
+    return send(res, 200, { ok: true });
+  }
+
+  const mm = /^\/api\/measurements\/(\d{4}-\d{2}-\d{2})\/(\w+)$/.exec(p);
+  if (mm && req.method === 'DELETE') {
+    db.prepare("DELETE FROM daily WHERE date = ? AND metric = ? AND origin = 'manual'").run(mm[1], mm[2]);
+    refreshExports();
+    return send(res, 200, { ok: true });
   }
 
   if (p === '/api/goals') {

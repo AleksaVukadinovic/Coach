@@ -249,6 +249,49 @@ dialog::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(2px); }
 .progress i { display: block; height: 100%; width: 0; background: var(--text); border-radius: 99px; transition: width .3s; }
 .preview { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; max-height: 46vh; overflow: auto; font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; margin: 0; }
 
+/* Profile */
+.profile { margin-bottom: 28px; }
+.profile-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; flex: none; }
+.avatar svg { width: 24px; height: 24px; fill: none; stroke: var(--c-body); stroke-width: 1.8; stroke-linecap: round; }
+.profile-id { flex: 1; min-width: 0; }
+.profile-id h2 { font-size: 18px; }
+#profile-facts { font-size: 13px; }
+#profile-facts b { color: var(--text); font-weight: 600; }
+.measure-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.measure {
+  text-align: left; font: inherit; color: inherit; cursor: pointer; min-width: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px 10px;
+  display: flex; flex-direction: column; gap: 1px; transition: border-color .15s;
+}
+.measure:hover { border-color: var(--text-3); }
+.measure .label { font-size: 12.5px; color: var(--text-2); }
+.measure .value { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.measure .value .unit { font-size: 12px; font-weight: 500; color: var(--text-3); margin-left: 3px; letter-spacing: 0; }
+.measure .meta { font-size: 11.5px; color: var(--text-3); display: flex; justify-content: space-between; gap: 6px; }
+.measure svg { width: 100%; height: 26px; margin-top: 6px; display: block; }
+.measure.derived .label::after { content: ' · calc'; color: var(--text-3); }
+.measure-empty { color: var(--text-3); font-size: 13px; padding: 4px 0; }
+.measure-form { display: grid; gap: 12px; margin-top: 8px; }
+.measure-form label { display: grid; gap: 5px; font-size: 12px; color: var(--text-3); }
+.measure-form select { width: 100%; margin: 0; padding: 8px 10px; }
+.with-unit { display: flex; align-items: center; gap: 8px; }
+.with-unit span { color: var(--text-2); font-size: 13px; min-width: 24px; }
+.chart.timeline { height: 220px; }
+#h-list { max-height: 260px; overflow: auto; }
+#h-list .origin { font-size: 11px; color: var(--text-3); margin-right: 4px; }
+#h-list li.is-hidden .title, #h-list li.is-hidden .subtle { opacity: .45; text-decoration: line-through; text-decoration-color: var(--text-3); }
+#h-list .right { display: flex; align-items: center; gap: 6px; }
+.badge.warn { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.link-btn { border: 0; background: none; font: inherit; font-size: 12px; font-weight: 500; color: var(--text-2); cursor: pointer; padding: 3px 6px; border-radius: 6px; }
+.link-btn:hover { background: var(--surface-2); color: var(--text); }
+.flag-box { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; font-size: 13px; color: var(--text-2);
+  background: color-mix(in srgb, var(--bad) 8%, var(--bg)); border: 1px solid color-mix(in srgb, var(--bad) 30%, var(--border)); }
+.flag-box b { color: var(--text); }
+.flag-box ul { margin: 6px 0 0; padding-left: 18px; }
+.flag-box li { margin: 2px 0; }
+.flag-actions { flex: none; }
+
 /* Workout list + detail */
 .list li.clickable { cursor: pointer; margin: 0 -10px; padding: 10px; border-radius: 10px; }
 .list li.clickable:hover { background: var(--surface-2); }

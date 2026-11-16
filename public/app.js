@@ -266,7 +266,9 @@ const metricByKey = () => Object.fromEntries(meta.metrics.map(m => [m.key, m]));
 
 function renderFocus() {
   const M = metricByKey();
-  if (!M[focus]) focus = M.steps ? 'steps' : meta.metrics[0].key;
+  if (!M[focus] || M[focus].category === 'body') {
+    focus = M.steps ? 'steps' : (meta.metrics.find(m => m.category !== 'body') || meta.metrics[0]).key;
+  }
   const m = M[focus];
   const b = bounds();
   const unit = bucketUnit(b.days);
@@ -320,6 +322,7 @@ function renderCards() {
   const wrap = $('#sections');
   wrap.innerHTML = '';
   for (const cat of meta.categories) {
+    if (cat.key === 'body') continue; // lives in the Profile section
     const ms = meta.metrics.filter(m => m.category === cat.key);
     if (!ms.length) continue;
     const sec = el('section', { className: 'section', id: `sec-${cat.key}` });
@@ -508,11 +511,243 @@ async function renderJournal() {
   }
 }
 
+// ---------- profile ----------
+let profile = null;
+const TILE_ORDER = ['weight', 'body_fat', 'lean_mass', 'fat_mass', 'bmi', 'waist', 'chest', 'hips', 'neck', 'arm', 'thigh', 'calf'];
+
+async function loadProfile() {
+  profile = await api('/api/profile');
+  const P = Object.fromEntries(profile.metrics.map(m => [m.key, m]));
+  // profile.all keeps hidden readings for the history list; everything else uses visible ones only
+  profile.all = profile.series;
+  const S = {};
+  for (const [k, pts] of Object.entries(profile.all)) S[k] = pts.filter(p => !p[3]);
+  profile.series = S;
+  profile.flags = [];
+  for (const [k, pts] of Object.entries(S)) for (const p of suspicious(k, pts)) profile.flags.push({ metric: k, date: p[0], value: p[1] });
+  // Derived series: fat mass from same-day weight × body fat; BMI from weight and height when Health has none
+  const weights = new Map((S.weight || []).map(p => [p[0], p[1]]));
+  P.fat_mass = { key: 'fat_mass', label: 'Fat mass', unit: 'kg', better: 'down', decimals: 1, derived: true };
+  S.fat_mass = (S.body_fat || []).filter(p => weights.has(p[0])).map(p => [p[0], weights.get(p[0]) * p[1] / 100, 'calc']);
+  const height = S.height?.at(-1)?.[1];
+  if (!S.bmi?.length && height) {
+    P.bmi = { ...P.bmi, derived: true };
+    S.bmi = (S.weight || []).map(p => [p[0], p[1] / (height / 100) ** 2, 'calc']);
+  }
+  profile.P = P;
+  renderProfile();
+}
+
+// Readings far from the median of their neighbours (up to 3 either side), e.g. a 3.8% body fat weigh-in
+function suspicious(metric, pts) {
+  const limit = metric === 'body_fat' ? 0.25 : 0.15;
+  return pts.filter((p, i) => {
+    const near = [...pts.slice(Math.max(0, i - 3), i), ...pts.slice(i + 1, i + 4)].map(q => q[1]).sort((a, b) => a - b);
+    if (near.length < 2) return false;
+    const med = near.length % 2 ? near[near.length >> 1] : (near[near.length / 2 - 1] + near[near.length / 2]) / 2;
+    return med > 0 && Math.abs(p[1] - med) / med > limit;
+  });
+}
+const isFlagged = (metric, date) => profile.flags.some(f => f.metric === metric && f.date === date);
+
+async function setHidden(items, hidden) {
+  await api('/api/hidden', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, hidden }) });
+  await loadProfile();
+  if (historyDlg.open) openHistory(historyKey);
+}
+
+const age = dob => {
+  const d = new Date(dob + 'T12:00:00'), n = new Date();
+  return n.getFullYear() - d.getFullYear() - (n < new Date(n.getFullYear(), d.getMonth(), d.getDate()) ? 1 : 0);
+};
+const daysAgo = d => Math.round((Date.now() - new Date(d + 'T12:00:00')) / 864e5);
+const agoText = d => { const n = daysAgo(d); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 60 ? `${n} days ago` : n < 730 ? `${Math.round(n / 30)} months ago` : `${Math.round(n / 365)} years ago`; };
+
+// Change vs the last reading at least ~90 days older than the latest (or the first reading)
+function measureDelta(m, pts) {
+  if (pts.length < 2) return null;
+  const [lastDate, lastV] = pts[pts.length - 1];
+  const cutoff = addDays(lastDate, -90);
+  const ref = [...pts].reverse().find(p => p[0] <= cutoff) || pts[0];
+  if (ref[0] === lastDate) return null;
+  const d = delta({ ...m, agg: 'last' }, lastV, ref[1]);
+  return d && { ...d, since: ref[0] };
+}
+
+function renderProfile() {
+  const { P, series: S, dob, sex } = profile;
+  const facts = [];
+  if (sex) facts.push(sex === 'Male' ? 'Male' : sex === 'Female' ? 'Female' : sex);
+  if (dob) facts.push(`<b>${age(dob)}</b> years`);
+  const h = S.height?.at(-1);
+  facts.push(h ? `<b>${fmtNum(h[1], 0)}</b> cm` : '<a href="#" id="add-height">add height</a>');
+  $('#profile-facts').innerHTML = facts.join(' · ');
+  $('#add-height')?.addEventListener('click', e => { e.preventDefault(); openMeasure('height'); });
+
+  const grid = $('#measure-grid');
+  grid.innerHTML = '';
+  const shown = TILE_ORDER.filter(k => S[k]?.length);
+  if (!shown.length) grid.innerHTML = '<div class="measure-empty">No measurements yet. Weigh in with a smart scale that syncs to Apple Health, or add one by hand.</div>';
+  for (const k of shown) {
+    const m = P[k], pts = S[k];
+    const [date, v] = pts[pts.length - 1];
+    const d = measureDelta(m, pts);
+    const tile = el('button', { className: 'measure' + (m.derived ? ' derived' : ''), type: 'button' });
+    tile.innerHTML = `
+      <span class="label">${m.label}</span>
+      <span class="value">${fmtNum(v, m.decimals)}<span class="unit">${m.unit}</span></span>
+      <span class="meta"><span>${agoText(date)}</span>${d ? `<span title="since ${fmtDay(d.since, { month: 'short', day: 'numeric', year: 'numeric' })}">${d.html}</span>` : ''}</span>`;
+    tile.append(sparkline(pts.slice(-40), catColor('body')));
+    tile.addEventListener('click', () => openHistory(k));
+    grid.append(tile);
+  }
+
+  // Offer to hide readings that look like measurement errors
+  document.querySelector('.flag-box')?.remove();
+  if (profile.flags.length) {
+    const byDate = new Map();
+    for (const f of profile.flags) (byDate.get(f.date) || byDate.set(f.date, []).get(f.date)).push(f);
+    const items = [...byDate].sort((a, b) => b[0].localeCompare(a[0])).map(([d, fs]) =>
+      `<li><b>${fmtDay(d, { month: 'short', day: 'numeric', year: 'numeric' })}</b> — ${fs.map(f => { const u = P[f.metric].unit; return `${esc(P[f.metric].label)} ${fmtNum(f.value, P[f.metric].decimals)}${u === '%' ? '%' : u ? ` ${u}` : ''}`; }).join(', ')}</li>`).join('');
+    const box = el('div', { className: 'flag-box' }, `
+      <div><b>${profile.flags.length === 1 ? '1 reading looks' : `${profile.flags.length} readings look`} off</b>
+        <span class="muted">— far from your readings either side, likely a bad weigh-in.</span>
+        <ul>${items}</ul></div>
+      <div class="flag-actions"><button class="btn" type="button">Hide ${profile.flags.length === 1 ? 'it' : 'them'}</button></div>`);
+    box.querySelector('button').addEventListener('click', async () => {
+      await setHidden(profile.flags.map(({ date, metric }) => ({ date, metric })), true);
+      toast('Hidden from charts and the Claude export');
+    });
+    grid.after(box);
+  }
+}
+
+// add measurement
+const measureDlg = $('#measure-dialog');
+function openMeasure(metric = 'weight') {
+  const sel = $('#m-metric');
+  sel.innerHTML = profile.metrics.map(m => `<option value="${m.key}">${m.label}${m.unit ? ` (${m.unit})` : ''}</option>`).join('');
+  sel.value = metric;
+  $('#m-date').value = new Date().toLocaleDateString('sv');
+  $('#m-value').value = '';
+  syncUnit();
+  measureDlg.showModal();
+  $('#m-value').focus();
+}
+function syncUnit() {
+  const m = profile.P[$('#m-metric').value];
+  $('#m-unit').textContent = m?.unit || '';
+  const last = profile.series[m.key]?.at(-1)?.[1];
+  $('#m-value').placeholder = last != null ? fmtNum(last, m.decimals) : '';
+}
+$('#m-metric').addEventListener('change', syncUnit);
+$('#btn-measure').addEventListener('click', () => openMeasure());
+$('#measure-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const metric = $('#m-metric').value;
+  await api('/api/measurements', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ metric, date: $('#m-date').value, value: Number($('#m-value').value) }) });
+  measureDlg.close();
+  toast(`${profile.P[metric].label} saved`);
+  await loadProfile();
+  if (historyDlg.open) openHistory(historyKey);
+});
+
+// history
+const historyDlg = $('#history-dialog');
+let historyKey = null;
+function openHistory(k) {
+  historyKey = k;
+  const m = profile.P[k], pts = profile.series[k] || [];
+  $('#h-title').textContent = `${m.label}${m.unit ? ` (${m.unit})` : ''}`;
+  $('#h-add').hidden = !!m.derived;
+  const list = $('#h-list');
+  list.innerHTML = '';
+  const entries = m.derived ? pts : (profile.all[k] || []);
+  for (const [date, v, origin, hidden] of [...entries].reverse()) {
+    const flagged = !hidden && isFlagged(k, date);
+    const li = el('li', { className: hidden ? 'is-hidden' : '' }, `
+      <div><div class="title">${fmtNum(v, m.decimals)} ${m.unit}${hidden ? '<span class="badge">HIDDEN</span>' : flagged ? '<span class="badge warn">LOOKS OFF</span>' : ''}</div>
+        <div class="subtle">${fmtDay(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
+      <div class="right"><span class="origin">${origin === 'manual' ? 'added by you' : origin === 'calc' ? 'calculated' : 'Apple Health'}</span>
+        ${m.derived ? '' : `<button class="link-btn" data-act="toggle">${hidden ? 'Unhide' : 'Hide'}</button>`}
+        ${origin === 'manual' ? '<button class="icon-btn" data-act="delete" title="Delete" aria-label="Delete">✕</button>' : ''}</div>`);
+    li.querySelector('[data-act="toggle"]')?.addEventListener('click', () => setHidden([{ date, metric: k }], !hidden));
+    li.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
+      await api(`/api/measurements/${date}/${k}`, { method: 'DELETE' });
+      await loadProfile();
+      openHistory(k);
+    });
+    list.append(li);
+  }
+  if (!historyDlg.open) historyDlg.showModal();
+  drawTimeline($('#h-chart'), pts, m);
+}
+$('#h-add').addEventListener('click', () => openMeasure(historyKey));
+
+// Line over real time (measurements are irregular), with a dot per reading
+function drawTimeline(container, pts, m) {
+  container.innerHTML = '';
+  const W = container.clientWidth, H = container.clientHeight;
+  if (W < 100 || !pts.length) return;
+  const pad = { l: 44, r: 12, t: 12, b: 24 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${m.label} over time` });
+  container.append(root);
+  const ts = pts.map(p => new Date(p[0] + 'T12:00:00').getTime());
+  let t0 = ts[0], t1 = ts[ts.length - 1];
+  if (t1 - t0 < 864e5 * 14) { t0 -= 864e5 * 7; t1 += 864e5 * 7; }
+  const vs = pts.map(p => p[1]);
+  const span = Math.max(...vs) - Math.min(...vs);
+  const ticks = niceTicks(Math.min(...vs) - (span * 0.15 || 1), Math.max(...vs) + (span * 0.15 || 1), 4);
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const X = t => pad.l + ((t - t0) / (t1 - t0)) * iw;
+  const Y = v => pad.t + ih - ((v - y0) / (y1 - y0)) * ih;
+  const axis = svg('g', { class: 'axis' });
+  for (const t of ticks) {
+    axis.append(svg('line', { class: 'gridline', x1: pad.l, x2: W - pad.r, y1: Y(t), y2: Y(t) }));
+    const tx = svg('text', { x: pad.l - 8, y: Y(t) + 4, 'text-anchor': 'end' });
+    tx.textContent = fmtNum(t, Number.isInteger(t) ? 0 : 1);
+    axis.append(tx);
+  }
+  const nLabels = Math.max(2, Math.floor(iw / 110));
+  const longSpan = t1 - t0 > 864e5 * 300;
+  for (let i = 0; i <= nLabels; i++) {
+    const t = t0 + ((t1 - t0) * i) / nLabels;
+    const d = new Date(t).toLocaleDateString('sv');
+    const tx = svg('text', { x: X(t), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === nLabels ? 'end' : 'middle' });
+    tx.textContent = longSpan ? fmtMonth(d) : fmtDay(d);
+    axis.append(tx);
+  }
+  root.append(axis);
+  const color = catColor('body');
+  root.append(svg('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${X(ts[i]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(''), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  const dots = pts.map((p, i) => {
+    const c = svg('circle', { cx: X(ts[i]), cy: Y(p[1]), r: pts.length > 60 ? 2 : 3.5, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 });
+    root.append(c);
+    return c;
+  });
+  const hit = svg('rect', { x: pad.l, y: pad.t, width: iw, height: ih, fill: 'transparent' });
+  root.append(hit);
+  let hot = null;
+  hit.addEventListener('mousemove', e => {
+    const r = root.getBoundingClientRect();
+    const x = (e.clientX - r.left) * (W / r.width);
+    let bi = 0;
+    ts.forEach((t, i) => { if (Math.abs(X(t) - x) < Math.abs(X(ts[bi]) - x)) bi = i; });
+    if (hot) hot.setAttribute('r', pts.length > 60 ? 2 : 3.5);
+    hot = dots[bi];
+    hot.setAttribute('r', 5.5);
+    showTip(r.left + X(ts[bi]) * (r.width / W), r.top + Y(pts[bi][1]) * (r.height / H), `<div class="tt-date">${fmtDay(pts[bi][0], { month: 'short', day: 'numeric', year: 'numeric' })}</div><b>${fmtNum(pts[bi][1], m.decimals)} ${m.unit}</b>`);
+  });
+  hit.addEventListener('mouseleave', () => { hideTip(); if (hot) hot.setAttribute('r', pts.length > 60 ? 2 : 3.5); });
+}
+
 // ---------- sidebar ----------
 function renderSidebar() {
   const groups = [
+    ['You', [{ id: 'profile', label: 'Profile', color: catColor('body') }]],
     ['Dashboard', [{ id: 'top', label: 'Overview', ico: true }]],
-    ['Metrics', meta.categories
+    ['Metrics', meta.categories.filter(c => c.key !== 'body')
       .map(c => ({ id: `sec-${c.key}`, label: c.label, color: catColor(c.key), count: meta.metrics.filter(m => m.category === c.key).length }))
       .filter(c => c.count)],
     ['Training', [{ id: 'workouts-card', label: 'Workouts', ico: true, count: meta.workouts || '' }]],
@@ -612,6 +847,7 @@ async function load() {
   if (!hasData) return;
   await loadRange();
   renderSidebar();
+  loadProfile();
   renderJournal();
   $('#journal-date').value ||= new Date().toLocaleDateString('sv');
   $('#export-dir').textContent = meta.exportDir;
