@@ -189,18 +189,25 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/journal' && req.method === 'GET') {
-    return send(res, 200, db.prepare('SELECT date, text FROM journal ORDER BY date DESC LIMIT ?').all(Number(q.limit) || 60));
+    return send(res, 200, db.prepare('SELECT id, start, end, tag, text FROM journal_entries ORDER BY start DESC, id DESC LIMIT ?').all(Number(q.limit) || 200));
   }
 
-  const jm = /^\/api\/journal\/(\d{4}-\d{2}-\d{2})$/.exec(p);
-  if (jm) {
-    if (req.method === 'PUT') {
-      const text = String((await readJson(req)).text ?? '').trim();
-      if (text) db.prepare('INSERT INTO journal (date, text, updated_at) VALUES (?, ?, ?) ON CONFLICT(date) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at').run(jm[1], text, new Date().toISOString());
-      else db.prepare('DELETE FROM journal WHERE date = ?').run(jm[1]);
-    } else if (req.method === 'DELETE') {
-      db.prepare('DELETE FROM journal WHERE date = ?').run(jm[1]);
-    }
+  // Create (POST /api/journal) or edit (PUT /api/journal/:id) an entry: { start, end?, tag?, text? }
+  const je = p === '/api/journal' && req.method === 'POST' ? 'new' : /^\/api\/journal\/(\d+)$/.exec(p)?.[1];
+  if (je && (req.method === 'POST' || req.method === 'PUT')) {
+    const b = await readJson(req);
+    const start = b.start, end = b.end || b.start;
+    const tag = String(b.tag || '').trim().slice(0, 40) || null, text = String(b.text || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return send(res, 400, { error: 'Need a start date and an end date on or after it' });
+    if (!tag && !text) return send(res, 400, { error: 'Add a note or pick a tag' });
+    const now = new Date().toISOString();
+    if (je === 'new') db.prepare('INSERT INTO journal_entries (start, end, tag, text, updated_at) VALUES (?, ?, ?, ?, ?)').run(start, end, tag, text, now);
+    else db.prepare('UPDATE journal_entries SET start = ?, end = ?, tag = ?, text = ?, updated_at = ? WHERE id = ?').run(start, end, tag, text, now, Number(je));
+    refreshExports();
+    return send(res, 200, { ok: true });
+  }
+  if (je && je !== 'new' && req.method === 'DELETE') {
+    db.prepare('DELETE FROM journal_entries WHERE id = ?').run(Number(je));
     refreshExports();
     return send(res, 200, { ok: true });
   }
@@ -227,7 +234,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
 
-    const rel = url.pathname === '/' ? 'index.html' : path.normalize(url.pathname).replace(/^[/\\]+/, '');
+    // Page URLs like /workouts or /strength are handled by the app's router, so they all get index.html
+    const isPage = url.pathname === '/' || !path.extname(url.pathname);
+    const rel = isPage ? 'index.html' : path.normalize(url.pathname).replace(/^[/\\]+/, '');
     const file = path.join(PUBLIC, rel);
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found', 'text/plain');
     send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');

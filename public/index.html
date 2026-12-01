@@ -35,32 +35,70 @@
     </section>
 
     <div id="dash" class="layout" hidden>
-      <nav class="sidebar" id="sidebar" aria-label="Sections"></nav>
+      <nav class="sidebar" id="sidebar" aria-label="Pages"></nav>
       <div class="content">
-      <section class="card profile" id="profile">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow" id="page-eyebrow"></div>
+          <h1 id="page-title"></h1>
+        </div>
+        <div class="range-box" data-pages="home activity heart sleep nutrition mind workouts strength">
+          <span class="period" id="period"></span>
+          <div class="seg" id="ranges" role="tablist">
+            <button data-range="7">7D</button>
+            <button data-range="30">30D</button>
+            <button data-range="90">90D</button>
+            <button data-range="365">1Y</button>
+            <button data-range="all">All</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Overview -->
+      <div data-pages="home">
+        <section class="card block">
+          <div class="card-head"><h3>Highlights</h3><span class="muted small">daily averages vs previous period</span></div>
+          <div class="grid" id="home-cards"></div>
+        </section>
+        <div class="panel-grid home-grid">
+          <section class="card">
+            <div class="card-head"><h3>This month</h3><a class="see-all" href="/reports" data-link>Monthly report →</a></div>
+            <div class="stats compact" id="home-month"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Body</h3><a class="see-all" href="/profile" data-link>Profile →</a></div>
+            <div class="measure-grid compact" id="home-body"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Recent workouts</h3><a class="see-all" href="/workouts" data-link>All workouts →</a></div>
+            <ul class="list" id="home-workouts"></ul>
+          </section>
+          <section class="card" id="home-prs-card">
+            <div class="card-head"><h3>Recent records</h3><a class="see-all" href="/strength" data-link>Strength →</a></div>
+            <ul class="list pr-list" id="home-prs"></ul>
+          </section>
+        </div>
+      </div>
+
+      <!-- Profile -->
+      <section class="card profile" id="profile" data-pages="profile">
         <div class="profile-head">
           <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 19.5c1.2-3.4 3.9-5.2 7-5.2s5.8 1.8 7 5.2"/></svg></span>
           <div class="profile-id">
-            <h2>Profile</h2>
+            <h2 id="profile-name">You</h2>
             <div class="muted" id="profile-facts"></div>
           </div>
           <button class="btn" id="btn-measure" type="button">+ Add measurement</button>
         </div>
         <div class="measure-grid" id="measure-grid"></div>
       </section>
+      <section class="card block" id="profile-chart-card" data-pages="profile">
+        <div class="card-head"><h3 id="profile-chart-title"></h3><button class="link-btn" id="profile-entries" type="button">All entries</button></div>
+        <div class="chart timeline tall" id="profile-chart"></div>
+      </section>
 
-      <div class="toolbar" id="top">
-        <div class="seg" id="ranges" role="tablist">
-          <button data-range="7">7D</button>
-          <button data-range="30">30D</button>
-          <button data-range="90">90D</button>
-          <button data-range="365">1Y</button>
-          <button data-range="all">All</button>
-        </div>
-        <span class="period" id="period"></span>
-      </div>
-
-      <section class="focus card" id="focus">
+      <!-- Health categories -->
+      <section class="focus card" id="focus" data-pages="activity heart sleep nutrition mind">
         <div class="focus-head">
           <div>
             <div class="eyebrow" id="focus-cat"></div>
@@ -74,11 +112,30 @@
         <div class="legend" id="focus-legend"></div>
         <div class="chart" id="focus-chart"></div>
       </section>
-
       <div id="sections"></div>
+      <section class="card block" id="cat-summary" data-pages="activity heart sleep nutrition mind">
+        <div class="card-head"><h3>Period summary</h3><span class="muted small" id="cat-summary-sub"></span></div>
+        <div class="table-wrap"><table class="summary" id="cat-table"></table></div>
+      </section>
 
-      <section class="card strength" id="strength" hidden>
-        <div class="card-head"><h3>Strength</h3><span class="muted small" id="strength-sub"></span></div>
+      <!-- Workouts -->
+      <div data-pages="workouts">
+        <div class="stats block" id="wo-stats"></div>
+        <section class="card block">
+          <div class="card-head"><h3>Training time</h3><span class="muted small" id="wo-chart-sub"></span></div>
+          <div class="legend" id="wo-legend"></div>
+          <div class="chart" id="wo-chart"></div>
+        </section>
+        <section class="card block" id="workouts-card">
+          <div class="card-head"><h3>Sessions</h3><span class="muted" id="workout-summary"></span></div>
+          <div id="workout-mix" class="chips filters"></div>
+          <ul class="list" id="workout-list"></ul>
+        </section>
+      </div>
+
+      <!-- Strength -->
+      <section class="card strength" id="strength" data-pages="strength">
+        <div class="card-head"><h3>Overview</h3><span class="muted small" id="strength-sub"></span></div>
         <div class="callout tight" id="unassigned" hidden></div>
         <div class="panel-grid">
           <div class="panel">
@@ -103,13 +160,17 @@
           </div>
         </div>
       </section>
+      <section class="card callout-card" id="no-hevy" data-pages="strength reports" hidden>
+        <h3>Import your Hevy workouts</h3>
+        <p class="muted">Strength stats need your sets from Hevy: Profile → Settings → Export &amp; Import Data → Export Workouts, then drop the CSV on <b>Import</b>.</p>
+      </section>
 
-      <section class="card report" id="report" hidden>
+      <!-- Monthly report -->
+      <section class="card report" id="report" data-pages="reports">
         <div class="card-head">
-          <h3>Monthly report</h3>
+          <h3 id="report-month"></h3>
           <div class="month-nav">
             <button class="icon-btn" id="report-prev" aria-label="Previous month">‹</button>
-            <span id="report-month"></span>
             <button class="icon-btn" id="report-next" aria-label="Next month">›</button>
           </div>
         </div>
@@ -117,27 +178,33 @@
         <div class="panel-grid three">
           <div class="panel"><div class="panel-head"><h4>Training days</h4><span class="muted small" id="report-days"></span></div><div class="cal" id="report-cal"></div><div class="legend" id="cal-legend"></div></div>
           <div class="panel"><div class="panel-head"><h4>Muscle split</h4><span class="muted small">sets vs last month</span></div><div class="bars" id="report-muscles"></div></div>
-          <div class="panel"><div class="panel-head"><h4>Recovery & body</h4><span class="muted small">daily averages</span></div><div class="mini-stats" id="report-health"></div></div>
+          <div class="panel"><div class="panel-head"><h4>Recovery &amp; body</h4><span class="muted small">daily averages</span></div><div class="mini-stats" id="report-health"></div></div>
           <div class="panel span2"><div class="panel-head"><h4>Top exercises</h4><span class="muted small">by sets</span></div><ul class="list" id="report-top"></ul></div>
           <div class="panel"><div class="panel-head"><h4>New records</h4><span class="muted small" id="report-pr-count"></span></div><ul class="list pr-list" id="report-prs"></ul></div>
         </div>
       </section>
 
-      <div class="two-col">
-        <section class="card" id="workouts-card">
-          <div class="card-head"><h3>Workouts</h3><span class="muted" id="workout-summary"></span></div>
-          <div id="workout-mix" class="chips"></div>
-          <ul class="list" id="workout-list"></ul>
+      <!-- Journal -->
+      <div class="two-col" data-pages="journal">
+        <section class="card" id="goals-card">
+          <div class="card-head"><h3>Goals &amp; context</h3><span class="muted" id="goals-saved"></span></div>
+          <p class="muted small" style="margin:0 0 10px">What you're working towards, injuries, your training plan, diet. Claude sees this at the top of every export.</p>
+          <textarea id="goals" rows="10" placeholder="e.g. Cutting to 80 kg by summer, bench 100 kg, recovering from a knee injury…"></textarea>
         </section>
-
         <section class="card" id="journal-card">
-          <div class="card-head"><h3>Goals & context</h3><span class="muted" id="goals-saved"></span></div>
-          <textarea id="goals" rows="4" placeholder="What are you working towards? Injuries, training plan, diet… This is included in the Claude export."></textarea>
-          <div class="card-head" style="margin-top:20px"><h3>Journal</h3></div>
+          <div class="card-head"><h3>Journal</h3></div>
           <form id="journal-form" class="journal-form">
-            <input type="date" id="journal-date" required>
-            <input type="text" id="journal-text" placeholder="How did today feel? Sick, stressed, great run…" autocomplete="off">
-            <button class="btn" type="submit">Save</button>
+            <div class="jf-dates">
+              <label>From<input type="date" id="journal-date" required></label>
+              <label>To <span class="muted">(optional)</span><input type="date" id="journal-end"></label>
+            </div>
+            <div class="chips tags" id="journal-tags"></div>
+            <input type="text" id="journal-text" placeholder="How did it feel? e.g. Work trip to Berlin, barely slept" autocomplete="off">
+            <div class="jf-actions">
+              <span class="muted small" id="journal-span"></span>
+              <button class="link-btn" type="button" id="journal-cancel" hidden>Cancel</button>
+              <button class="btn primary" type="submit" id="journal-save">Save</button>
+            </div>
           </form>
           <ul class="list journal" id="journal-list"></ul>
         </section>
