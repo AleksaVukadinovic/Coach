@@ -6,6 +6,7 @@ import { db, DATA_DIR, getSetting, setSetting, writeDaily, transaction, VISIBLE 
 import { METRICS, CATEGORIES } from './lib/metrics.js';
 import { runImport } from './lib/runImport.js';
 import { sessionForWorkout, workoutIdsWithSets } from './lib/hevy.js';
+import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
 import { buildMarkdown, buildDailyCsv, buildWorkoutsCsv, buildStrengthCsv, writeExports, EXPORT_DIR } from './lib/exporter.js';
 
@@ -108,6 +109,27 @@ async function handleApi(req, res, url) {
     refreshExports();
     console.log(`[sync] ${result.points} points → ${result.values} daily values, ${result.workouts} workouts`);
     return send(res, 200, { ok: true, ...result });
+  }
+
+  if (p === '/api/strength') {
+    const all = { from: q.from || '0000-00-00', to: q.to || '9999-99-99', prevFrom: q.prevFrom || null, prevTo: q.prevTo || null };
+    return send(res, 200, strengthOverview(all));
+  }
+  if (p === '/api/strength/exercise') {
+    const d = exerciseDetail(q.name || '');
+    return d ? send(res, 200, d) : send(res, 404, { error: 'Exercise not found' });
+  }
+  if (p === '/api/strength/muscle' && req.method === 'PUT') {
+    const { exercise, muscle } = await readJson(req);
+    if (!exercise || (muscle && ![...MUSCLES, 'Other', 'Cardio'].includes(muscle))) return send(res, 400, { error: 'Unknown muscle group' });
+    setMuscle(exercise, muscle || null);
+    refreshExports();
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/report') {
+    const months = reportMonths();
+    const month = /^\d{4}-\d{2}$/.test(q.month || '') ? q.month : months[0];
+    return month ? send(res, 200, monthlyReport(month)) : send(res, 200, { months: [] });
   }
 
   if (p === '/api/profile') {

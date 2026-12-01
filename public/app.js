@@ -437,6 +437,10 @@ async function openWorkout(id) {
         ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ''}
         <table class="sets">${rows}</table>
         ${vol || best ? `<div class="foot"><span>${vol ? `${fmtNum(vol)} kg volume` : ''}</span><span>${best ? `best e1RM ${fmtKg(best)} kg` : ''}</span></div>` : ''}`);
+      const h4 = card.querySelector('h4');
+      h4.classList.add('link');
+      h4.title = 'Show progress';
+      h4.addEventListener('click', () => openExercise(e.name));
       grid.append(card);
     }
   } else if (/strength|functional|core|hiit|cross/i.test(w.type) || /hevy/i.test(w.source || '')) {
@@ -685,7 +689,7 @@ function openHistory(k) {
 $('#h-add').addEventListener('click', () => openMeasure(historyKey));
 
 // Line over real time (measurements are irregular), with a dot per reading
-function drawTimeline(container, pts, m) {
+function drawTimeline(container, pts, m, color = catColor('body')) {
   container.innerHTML = '';
   const W = container.clientWidth, H = container.clientHeight;
   if (W < 100 || !pts.length) return;
@@ -719,7 +723,6 @@ function drawTimeline(container, pts, m) {
     axis.append(tx);
   }
   root.append(axis);
-  const color = catColor('body');
   root.append(svg('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${X(ts[i]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(''), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   const dots = pts.map((p, i) => {
     const c = svg('circle', { cx: X(ts[i]), cy: Y(p[1]), r: pts.length > 60 ? 2 : 3.5, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 });
@@ -742,6 +745,308 @@ function drawTimeline(container, pts, m) {
   hit.addEventListener('mouseleave', () => { hideTip(); if (hot) hot.setAttribute('r', pts.length > 60 ? 2 : 3.5); });
 }
 
+// ---------- strength ----------
+const HEX = ['Chest', 'Shoulders', 'Arms', 'Core', 'Legs', 'Back']; // clockwise from the top
+const MUSCLE_CHOICES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Cardio', 'Other'];
+const EX_METRICS = {
+  weight: [['heaviest', 'Heaviest weight', 'kg', 1], ['e1rm', 'One rep max', 'kg', 1], ['best_set_volume', 'Best set volume', 'kg', 0], ['session_volume', 'Session volume', 'kg', 0], ['total_reps', 'Total reps', 'reps', 0]],
+  reps: [['most_reps', 'Most reps', 'reps', 0], ['total_reps', 'Total reps', 'reps', 0], ['sets', 'Sets', 'sets', 0]],
+  duration: [['best_duration', 'Best time', 's', 0], ['total_duration', 'Total time', 's', 0]],
+  other: [['sets', 'Sets', 'sets', 0]],
+};
+const METRIC_NOTES = {
+  e1rm: 'Estimated with the Epley formula from your best set of 15 reps or fewer',
+  best_set_volume: 'Heaviest weight × reps in a single set',
+  session_volume: 'Weight × reps summed over all working sets',
+};
+const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const fmtVal = (v, unit) => unit === 's' ? fmtDur(v) : unit === 'kg' ? `${fmtKg(v)} kg` : `${fmtNum(v)} ${unit}`;
+const monthName = (m, month = 'long') => new Date(m + '-15T12:00:00').toLocaleDateString(undefined, { month, year: 'numeric' });
+
+let strength = null, exShowAll = false, prShowAll = false;
+
+async function loadStrength(b) {
+  strength = await api(`/api/strength?from=${b.from}&to=${b.to}${b.prevFrom ? `&prevFrom=${b.prevFrom}&prevTo=${b.prevTo}` : ''}`);
+  $('#strength').hidden = false;
+  renderStrength();
+}
+const reloadStrength = () => { loadStrength(bounds()); loadReport(report?.month); };
+
+async function assignMuscle(exercise, muscle) {
+  await api('/api/strength/muscle', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ exercise, muscle }) });
+  toast(`${exercise} → ${muscle}`);
+  reloadStrength();
+}
+
+function levelHtml(l) {
+  const th = l.thresholds;
+  let pos;
+  if (l.e1rm < th[0]) pos = (l.e1rm / th[0]) * 4;
+  else {
+    const i = th.findIndex((t, k) => k < 4 && l.e1rm < th[k + 1]);
+    pos = i >= 0 ? (i + (l.e1rm - th[i]) / (th[i + 1] - th[i])) * 20 : 80 + Math.min(1, (l.e1rm - th[4]) / (th[4] - th[3])) * 20;
+  }
+  const idx = th.filter(t => l.e1rm >= t).length - 1;
+  const segs = [0, 1, 2, 3, 4].map(i => `<i class="${i <= idx ? 'on' : ''}" style="${i <= idx ? `opacity:${0.45 + i * 0.14}` : ''}"></i>`).join('');
+  const toNext = l.next && l.toNext > 0 ? ` · +${fmtKg(l.toNext)} kg to ${l.next}` : '';
+  return `
+    <div class="lv-top"><span class="nm">${esc(l.exercise)}</span><span class="lv">${l.level}</span></div>
+    <div class="lv-bar">${segs}<b style="left:${Math.max(1, Math.min(99, pos))}%"></b></div>
+    <div class="lv-sub"><span>1RM ${fmtKg(l.e1rm)} kg${l.perHand ? ' per hand' : ''} · ${l.ratio.toFixed(2)}× BW</span><span>stronger than ~${l.percentile}%${toNext}</span></div>`;
+}
+
+function prItem(p, withExercise = true) {
+  const li = el('li', {}, `<span class="pr-ico">★</span><div class="main"><div class="title"></div><div class="subtle"></div></div>
+    <div class="right">${fmtVal(p.value, p.unit)}<div class="subtle up">+${p.unit === 's' ? fmtDur(p.value - p.previous) : fmtNum(p.value - p.previous, p.unit === 'kg' ? 1 : 0)}${p.unit === 's' ? '' : ` ${p.unit}`}</div></div>`);
+  li.querySelector('.title').textContent = withExercise ? p.exercise : p.label;
+  li.querySelector('.main .subtle').textContent = `${withExercise ? p.label + ' · ' : ''}${fmtDay(p.date, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  li.addEventListener('click', () => openExercise(p.exercise));
+  return li;
+}
+
+function renderStrength() {
+  const s = strength;
+  const totalSets = Object.values(s.muscles.cur).reduce((a, n) => a + n, 0);
+  $('#strength-sub').textContent = `${s.sessions} sessions · ${fmtNum(totalSets)} working sets in this period`;
+
+  // Exercises the name rules couldn't place
+  const un = $('#unassigned');
+  un.hidden = !s.unassigned.length;
+  un.innerHTML = s.unassigned.length ? `<b>Which muscle group?</b> ${s.unassigned.length === 1 ? 'This exercise' : 'These exercises'} couldn't be matched by name:` : '';
+  for (const name of s.unassigned) {
+    const row = el('div', { style: 'margin-top:6px' }, `<span></span><select><option value="">Choose…</option>${MUSCLE_CHOICES.filter(m => m !== 'Other').map(m => `<option>${m}</option>`).join('')}</select>`);
+    row.querySelector('span').textContent = name;
+    row.querySelector('select').addEventListener('change', e => e.target.value && assignMuscle(name, e.target.value));
+    un.append(row);
+  }
+
+  drawRadar($('#radar'), s.muscles.cur, s.muscles.prev);
+  $('#radar-legend').innerHTML = `<span><i style="background:var(--c-strength)"></i>This period</span>${s.muscles.prev ? '<span><i style="background:none;box-shadow:inset 0 0 0 1.5px var(--text-3)"></i>Previous period</span>' : ''}`;
+
+  const p = s.profile;
+  $('#level-sub').textContent = p.bodyweight ? `${p.sex ? p.sex.toLowerCase() + ', ' : ''}${p.age ? p.age + ' y, ' : ''}${fmtNum(p.bodyweight, 1)} kg` : '';
+  const levels = $('#levels');
+  levels.innerHTML = '';
+  if (!p.bodyweight) levels.innerHTML = '<li class="muted">Needs a bodyweight reading in Apple Health.</li>';
+  else if (!s.levels.length) levels.innerHTML = '<li class="muted">No standard lifts logged yet.</li>';
+  for (const l of s.levels) {
+    const li = el('li', {}, levelHtml(l));
+    li.addEventListener('click', () => openExercise(l.exercise));
+    levels.append(li);
+  }
+  $('#level-note').textContent = s.levels.length
+    ? 'Approximate. Based on widely used bodyweight-ratio strength standards (Beginner→Elite ≈ stronger than 5/20/50/80/95% of lifters), scaled to your bodyweight, age and sex, using your best estimated 1RM from the last 6 months. Machine weights vary between gyms.'
+    : '';
+
+  const exList = $('#ex-list');
+  exList.innerHTML = s.exercises.length ? '' : '<li class="muted">No strength sessions in this period.</li>';
+  const shown = exShowAll ? s.exercises : s.exercises.slice(0, 8);
+  shown.forEach((e, i) => {
+    const best = e.best == null ? '' : e.kind === 'weight' ? `${fmtKg(e.best)} kg<div class="subtle">best 1RM</div>` : e.kind === 'reps' ? `${e.best} reps<div class="subtle">best set</div>` : `${fmtDur(e.best)}<div class="subtle">best</div>`;
+    const li = el('li', {}, `<span class="rank">${i + 1}</span><div class="main"><div class="title"></div><div class="subtle">${e.muscle} · ${e.sets} sets · ${e.sessions}×</div></div><div class="right">${best}</div>`);
+    li.querySelector('.title').textContent = e.name;
+    li.append(sparkline(e.spark, 'var(--c-strength)'));
+    li.addEventListener('click', () => openExercise(e.name));
+    exList.append(li);
+  });
+  const exMore = $('#ex-more');
+  exMore.hidden = s.exercises.length <= 8;
+  exMore.textContent = exShowAll ? 'Show fewer' : `Show all ${s.exercises.length}`;
+
+  const prList = $('#pr-list');
+  prList.innerHTML = s.prs.length ? '' : '<li class="muted">No new records in this period.</li>';
+  for (const pr of prShowAll ? s.prs : s.prs.slice(0, 8)) prList.append(prItem(pr));
+  $('#pr-count').textContent = s.prs.length ? `${s.prs.length} in this period` : '';
+  const prMore = $('#pr-more');
+  prMore.hidden = s.prs.length <= 8;
+  prMore.textContent = prShowAll ? 'Show fewer' : `Show all ${s.prs.length}`;
+}
+$('#ex-more').addEventListener('click', () => { exShowAll = !exShowAll; renderStrength(); });
+$('#pr-more').addEventListener('click', () => { prShowAll = !prShowAll; renderStrength(); });
+
+function drawRadar(container, cur, prev) {
+  container.innerHTML = '';
+  const W = container.clientWidth, H = container.clientHeight;
+  if (W < 100) return;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Working sets per muscle group' });
+  container.append(root);
+  const cx = W / 2, cy = H / 2 + 2, R = Math.min(W / 2 - 64, H / 2 - 36);
+  const max = Math.max(1, ...HEX.map(a => cur[a] || 0), ...(prev ? HEX.map(a => prev[a] || 0) : []));
+  const at = (i, f) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / HEX.length; return [cx + Math.cos(a) * R * f, cy + Math.sin(a) * R * f]; };
+  const poly = f => HEX.map((_, i) => at(i, typeof f === 'function' ? f(i) : f).map(n => n.toFixed(1)).join(',')).join(' ');
+  for (const f of [0.25, 0.5, 0.75, 1]) root.append(svg('polygon', { class: 'ring', points: poly(f) }));
+  HEX.forEach((_, i) => { const [x, y] = at(i, 1); root.append(svg('line', { class: 'spoke', x1: cx, y1: cy, x2: x, y2: y })); });
+  if (prev) root.append(svg('polygon', { points: poly(i => (prev[HEX[i]] || 0) / max), fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }));
+  root.append(svg('polygon', { points: poly(i => (cur[HEX[i]] || 0) / max), fill: 'var(--c-strength)', 'fill-opacity': 0.2, stroke: 'var(--c-strength)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  HEX.forEach((m, i) => {
+    const [lx, ly] = at(i, 1.17);
+    const anchor = Math.abs(lx - cx) < 4 ? 'middle' : lx > cx ? 'start' : 'end';
+    const t = svg('text', { class: 'lbl', x: lx, y: ly - (ly < cy ? 6 : -4), 'text-anchor': anchor });
+    t.textContent = m;
+    const c = svg('text', { class: 'cnt', x: lx, y: ly + (ly < cy ? 8 : 18), 'text-anchor': anchor });
+    c.textContent = `${cur[m] || 0} sets`;
+    root.append(t, c);
+    const [px, py] = at(i, (cur[m] || 0) / max);
+    const dot = svg('circle', { cx: px, cy: py, r: 4.5, fill: 'var(--c-strength)', stroke: 'var(--bg)', 'stroke-width': 2 });
+    const hit = svg('circle', { cx: px, cy: py, r: 14, fill: 'transparent' });
+    hit.addEventListener('mouseenter', () => {
+      const r = root.getBoundingClientRect();
+      showTip(r.left + px * (r.width / W), r.top + py * (r.height / H), `<div class="tt-date">${m}</div><b>${cur[m] || 0} sets</b>${prev ? `<div>previous: ${prev[m] || 0}</div>` : ''}`);
+    });
+    hit.addEventListener('mouseleave', hideTip);
+    root.append(dot, hit);
+  });
+}
+
+// exercise detail
+const exDlg = $('#exercise-dialog');
+let exDetail = null, exMetric = null;
+
+async function openExercise(name) {
+  const d = exDetail = await api(`/api/strength/exercise?name=${encodeURIComponent(name)}`);
+  $('#x-title').textContent = d.name;
+  const sel = $('#x-muscle');
+  sel.innerHTML = MUSCLE_CHOICES.map(m => `<option ${m === d.muscle ? 'selected' : ''}>${m}</option>`).join('');
+  sel.onchange = () => assignMuscle(d.name, sel.value).then(() => (exDetail.muscle = sel.value));
+  $('#x-sub').textContent = `${d.sessions} session${d.sessions === 1 ? '' : 's'} · ${fmtDay(d.first, { month: 'short', year: 'numeric' })} – ${fmtDay(d.last, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  $('#x-records').innerHTML = d.records.map(r => `<div class="stat"><div class="k">${r.label}</div><div class="v">${r.unit === 's' ? fmtDur(r.value) : fmtNum(r.value, r.unit === 'kg' && !Number.isInteger(+r.value.toFixed(1)) ? 1 : 0)}${r.unit === 's' ? '' : `<small>${r.unit}</small>`}</div><div class="d muted">${fmtDay(r.date, { month: 'short', day: 'numeric', year: 'numeric' })}</div></div>`).join('')
+    + statBox('Sessions', d.sessions);
+
+  const opts = EX_METRICS[d.kind];
+  if (!opts.some(o => o[0] === exMetric)) exMetric = opts[0][0];
+  const seg = $('#x-metrics');
+  seg.innerHTML = opts.map(([k, label]) => `<button data-k="${k}" aria-selected="${k === exMetric}">${label}</button>`).join('');
+  seg.onclick = e => {
+    const k = e.target.closest('button')?.dataset.k;
+    if (!k) return;
+    exMetric = k;
+    seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
+    drawExerciseChart();
+  };
+
+  $('#x-level').innerHTML = d.level ? `<div class="panel" style="margin-top:14px"><div class="panel-head"><h4>Strength level</h4><span class="muted small">vs ${d.profile.sex ? d.profile.sex.toLowerCase() + ' ' : ''}lifters at ${fmtNum(d.profile.bodyweight, 1)} kg${d.profile.age ? `, age ${d.profile.age}` : ''}</span></div>${levelHtml(d.level)}<div class="lv-scale">${['Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite'].map((n, i) => `<span>${n}<br>${fmtKg(d.level.thresholds[i])} kg</span>`).join('')}</div></div>` : '';
+
+  const sessions = $('#x-sessions');
+  sessions.innerHTML = '';
+  for (const h of d.history.slice(-12).reverse()) {
+    const work = h.sets_detail.filter(x => x.type !== 'warmup');
+    const sets = work.map(x => x.weight_kg != null && x.reps != null ? `${fmtKg(x.weight_kg)}×${x.reps}` : x.reps != null ? `${x.reps}` : x.duration_s != null ? fmtDur(x.duration_s) : '·').join(', ');
+    const li = el('li', {}, `<div class="main" style="min-width:0"><div class="title"></div><div class="subtle"></div></div><div class="right">${h.e1rm ? `${fmtKg(h.e1rm)} kg<div class="subtle">1RM</div>` : h.most_reps ? `${h.most_reps} reps` : ''}</div>`);
+    li.querySelector('.title').textContent = `${fmtDay(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${h.title || ''}`;
+    li.querySelector('.subtle').textContent = sets;
+    sessions.append(li);
+  }
+
+  const prs = $('#x-prs');
+  prs.innerHTML = d.prs.length ? '' : '<li class="muted">No records beaten yet. Your first session sets the baseline.</li>';
+  for (const p of d.prs.slice(0, 30)) { const li = prItem(p, false); li.style.cursor = 'default'; li.onclick = null; prs.append(li); }
+  $('#x-pr-count').textContent = d.prs.length ? `${d.prs.length} total` : '';
+
+  if (!exDlg.open) exDlg.showModal();
+  drawExerciseChart();
+}
+
+function drawExerciseChart() {
+  const d = exDetail;
+  const [key, label, unit, decimals] = EX_METRICS[d.kind].find(o => o[0] === exMetric);
+  const pts = d.history.filter(h => h[key] != null && h[key] > 0).map(h => [h.date, h[key]]);
+  $('#x-metric-note').textContent = METRIC_NOTES[key] || '';
+  drawTimeline($('#x-chart'), pts, { label, unit: unit === 's' ? 'sec' : unit, decimals }, 'var(--c-strength)');
+}
+
+// ---------- monthly report ----------
+let report = null;
+
+async function loadReport(month) {
+  const r = await api(`/api/report${month ? `?month=${month}` : ''}`);
+  if (!r.months?.length) return;
+  report = r;
+  $('#report').hidden = false;
+  renderReport();
+}
+
+function renderReport() {
+  const r = report;
+  const prevShort = monthName(r.prevMonth, 'short');
+  $('#report-month').textContent = monthName(r.month);
+  const i = r.months.indexOf(r.month);
+  $('#report-prev').disabled = i >= r.months.length - 1;
+  $('#report-next').disabled = i <= 0;
+
+  const t = r.totals, p = r.prevTotals;
+  const tile = (k, v, prevV, unit = '', dec = 0, show = fmtNum(v, dec)) => {
+    const d = delta({ agg: 'sum', better: 'up', unit, decimals: dec }, v, prevV);
+    return `<div class="stat"><div class="k">${k}</div><div class="v">${show}${unit ? `<small>${unit}</small>` : ''}</div><div class="d">${d && prevV ? `${d.html} <span class="muted">vs ${prevShort}</span>` : '<span class="muted">—</span>'}</div></div>`;
+  };
+  $('#report-stats').innerHTML = [
+    tile('Workouts', t.workouts, p.workouts),
+    tile('Training time', t.hours, p.hours, 'h', 1),
+    tile('Volume', t.volume, p.volume, 'kg', 0, t.volume >= 10000 ? `${fmtNum(t.volume / 1000, 1)}k` : fmtNum(t.volume)),
+    tile('Sets', t.sets, p.sets),
+    tile('Reps', t.reps, p.reps),
+    tile('New records', t.prs, p.prs),
+  ].join('');
+
+  // calendar, Monday first
+  const [y, m] = r.month.split('-').map(Number);
+  const daysIn = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  let cal = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="dow">${d}</div>`).join('') + '<div class="day blank"></div>'.repeat(offset);
+  for (let d = 1; d <= daysIn; d++) {
+    const key = `${r.month}-${String(d).padStart(2, '0')}`;
+    const info = r.days[key];
+    const cls = info ? `${info.strength ? 'lift' : ''} ${info.other.length ? 'other' : ''}` : '';
+    const title = info ? [info.strength ? 'Strength' : '', ...info.other].filter(Boolean).join(', ') : '';
+    cal += `<div class="day ${cls}" title="${esc(title)}">${d}</div>`;
+  }
+  $('#report-cal').innerHTML = cal;
+  $('#report-days').textContent = `${t.active_days} active day${t.active_days === 1 ? '' : 's'}`;
+  $('#cal-legend').innerHTML = '<span><i style="background:var(--c-strength)"></i>Strength</span><span><i class="ring"></i>Other workout</span>';
+
+  // muscle split
+  const ms = [...HEX, 'Other'].filter(k => (r.muscles[k] || 0) + (r.prevMuscles[k] || 0) > 0).sort((a, b) => (r.muscles[b] || 0) - (r.muscles[a] || 0));
+  const mmax = Math.max(1, ...ms.map(k => Math.max(r.muscles[k] || 0, r.prevMuscles[k] || 0)));
+  $('#report-muscles').innerHTML = ms.length ? ms.map(k => `
+    <div class="bar-row" title="${prevShort}: ${r.prevMuscles[k] || 0} sets"><span>${k}</span>
+      <span class="track"><span class="fill" style="width:${((r.muscles[k] || 0) / mmax) * 100}%"></span><span class="prev" style="left:calc(${((r.prevMuscles[k] || 0) / mmax) * 100}% - 1px)"></span></span>
+      <span class="n">${r.muscles[k] || 0}</span></div>`).join('') + `<div class="legend" style="margin-top:2px"><span><i style="background:var(--c-strength)"></i>${monthName(r.month, 'short')}</span><span><i style="width:2px;background:var(--text-2)"></i>${prevShort}</span></div>`
+    : '<div class="muted small">No strength sessions this month.</div>';
+
+  // recovery & body
+  const h = r.health, ph = r.prevHealth;
+  const mini = (k, v, prevV, unit, dec, better) => {
+    const d = delta({ agg: 'avg', better, unit, decimals: dec }, v, prevV);
+    return `<div><div class="k">${k}</div><div class="v">${fmtNum(v, dec)}<small>${unit}</small></div>${d ? `<div class="small">${d.html}</div>` : ''}</div>`;
+  };
+  const w = r.weight;
+  $('#report-health').innerHTML = [
+    h.sleep_total != null ? mini('Sleep', h.sleep_total, ph.sleep_total, 'h', 1, 'up') : '',
+    h.resting_hr != null ? mini('Resting HR', h.resting_hr, ph.resting_hr, 'bpm', 0, 'down') : '',
+    h.hrv != null ? mini('HRV', h.hrv, ph.hrv, 'ms', 0, 'up') : '',
+    h.steps != null ? mini('Steps', h.steps, ph.steps, '', 0, 'up') : '',
+    w ? `<div><div class="k">Weight</div><div class="v">${fmtNum(w.end.value, 1)}<small>kg</small></div><div class="small muted">${w.readings > 1 ? `${w.end.value >= w.start.value ? '+' : ''}${fmtNum(w.end.value - w.start.value, 1)} kg this month` : '1 reading'}</div></div>` : '',
+  ].join('') || '<div class="muted small">No health data this month.</div>';
+
+  // top exercises
+  const top = $('#report-top');
+  top.innerHTML = r.top.length ? '' : '<li class="muted">No strength sessions this month.</li>';
+  r.top.forEach(e => {
+    const change = e.best_e1rm && e.prior_best_e1rm ? e.best_e1rm - e.prior_best_e1rm : null;
+    const li = el('li', { className: 'clickable' }, `<div class="main"><div class="title"></div><div class="subtle">${e.muscle} · ${e.sets} sets · ${e.sessions}×</div></div>
+      <div class="right">${e.best_e1rm ? `${fmtKg(e.best_e1rm)} kg 1RM` : ''}${change != null ? `<div class="subtle ${change > 0 ? 'up' : ''}">${change > 0 ? `+${fmtKg(change)} kg, new best` : `best ever ${fmtKg(e.prior_best_e1rm)} kg`}</div>` : ''}</div>`);
+    li.querySelector('.title').textContent = e.name;
+    li.addEventListener('click', () => openExercise(e.name));
+    top.append(li);
+  });
+
+  const prs = $('#report-prs');
+  prs.innerHTML = r.prs.length ? '' : '<li class="muted">No new records this month.</li>';
+  for (const pr of [...r.prs].reverse().slice(0, 10)) prs.append(prItem(pr));
+  $('#report-pr-count').textContent = r.prs.length > 10 ? `10 of ${r.prs.length}` : '';
+}
+$('#report-prev').addEventListener('click', () => loadReport(report.months[report.months.indexOf(report.month) + 1]));
+$('#report-next').addEventListener('click', () => loadReport(report.months[report.months.indexOf(report.month) - 1]));
+
 // ---------- sidebar ----------
 function renderSidebar() {
   const groups = [
@@ -750,7 +1055,13 @@ function renderSidebar() {
     ['Metrics', meta.categories.filter(c => c.key !== 'body')
       .map(c => ({ id: `sec-${c.key}`, label: c.label, color: catColor(c.key), count: meta.metrics.filter(m => m.category === c.key).length }))
       .filter(c => c.count)],
-    ['Training', [{ id: 'workouts-card', label: 'Workouts', ico: true, count: meta.workouts || '' }]],
+    ['Training', [
+      ...(meta.lastHevy ? [
+        { id: 'strength', label: 'Strength', color: 'var(--c-strength)' },
+        { id: 'report', label: 'Monthly report', ico: true },
+      ] : []),
+      { id: 'workouts-card', label: 'Workouts', ico: true, count: meta.workouts || '' },
+    ]],
     ['Notes', [{ id: 'journal-card', label: 'Goals & journal', ico: true }]],
   ];
   const nav = $('#sidebar');
@@ -836,6 +1147,7 @@ async function loadRange() {
   renderFocus();
   renderCards();
   renderWorkouts();
+  if (meta.lastHevy) loadStrength(b);
 }
 
 async function load() {
@@ -848,6 +1160,7 @@ async function load() {
   await loadRange();
   renderSidebar();
   loadProfile();
+  if (meta.lastHevy) loadReport();
   renderJournal();
   $('#journal-date').value ||= new Date().toLocaleDateString('sv');
   $('#export-dir').textContent = meta.exportDir;
@@ -864,7 +1177,13 @@ $('#ranges').addEventListener('click', e => {
 });
 
 let resizeT;
-addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => meta?.range.last && renderFocus(), 120); });
+addEventListener('resize', () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => {
+    if (meta?.range.last) renderFocus();
+    if (strength) drawRadar($('#radar'), strength.muscles.cur, strength.muscles.prev);
+  }, 120);
+});
 
 // goals
 api('/api/goals').then(g => ($('#goals').value = g.text || ''));

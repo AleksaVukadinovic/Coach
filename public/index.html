@@ -77,6 +77,52 @@
 
       <div id="sections"></div>
 
+      <section class="card strength" id="strength" hidden>
+        <div class="card-head"><h3>Strength</h3><span class="muted small" id="strength-sub"></span></div>
+        <div class="callout tight" id="unassigned" hidden></div>
+        <div class="panel-grid">
+          <div class="panel">
+            <div class="panel-head"><h4>Muscle distribution</h4><span class="muted small">working sets</span></div>
+            <div class="radar" id="radar"></div>
+            <div class="legend center" id="radar-legend"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h4>Strength level</h4><span class="muted small" id="level-sub"></span></div>
+            <ul class="levels" id="levels"></ul>
+            <p class="muted tiny" id="level-note"></p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h4>Most used exercises</h4><span class="muted small">tap for progress</span></div>
+            <ul class="list ex-list" id="ex-list"></ul>
+            <button class="link-btn more" id="ex-more" hidden></button>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h4>Personal records</h4><span class="muted small" id="pr-count"></span></div>
+            <ul class="list pr-list" id="pr-list"></ul>
+            <button class="link-btn more" id="pr-more" hidden></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card report" id="report" hidden>
+        <div class="card-head">
+          <h3>Monthly report</h3>
+          <div class="month-nav">
+            <button class="icon-btn" id="report-prev" aria-label="Previous month">‹</button>
+            <span id="report-month"></span>
+            <button class="icon-btn" id="report-next" aria-label="Next month">›</button>
+          </div>
+        </div>
+        <div class="stats" id="report-stats"></div>
+        <div class="panel-grid three">
+          <div class="panel"><div class="panel-head"><h4>Training days</h4><span class="muted small" id="report-days"></span></div><div class="cal" id="report-cal"></div><div class="legend" id="cal-legend"></div></div>
+          <div class="panel"><div class="panel-head"><h4>Muscle split</h4><span class="muted small">sets vs last month</span></div><div class="bars" id="report-muscles"></div></div>
+          <div class="panel"><div class="panel-head"><h4>Recovery & body</h4><span class="muted small">daily averages</span></div><div class="mini-stats" id="report-health"></div></div>
+          <div class="panel span2"><div class="panel-head"><h4>Top exercises</h4><span class="muted small">by sets</span></div><ul class="list" id="report-top"></ul></div>
+          <div class="panel"><div class="panel-head"><h4>New records</h4><span class="muted small" id="report-pr-count"></span></div><ul class="list pr-list" id="report-prs"></ul></div>
+        </div>
+      </section>
+
       <div class="two-col">
         <section class="card" id="workouts-card">
           <div class="card-head"><h3>Workouts</h3><span class="muted" id="workout-summary"></span></div>
@@ -156,6 +202,28 @@
       <div class="chart hr" id="wd-hr"></div>
     </div>
     <div id="wd-strength"></div>
+  </dialog>
+
+  <dialog id="exercise-dialog" class="wide">
+    <form method="dialog" class="dlg-head">
+      <div>
+        <div class="eyebrow"><select id="x-muscle" class="inline-select" aria-label="Muscle group"></select></div>
+        <h3 id="x-title"></h3>
+        <div class="muted small" id="x-sub"></div>
+      </div>
+      <button class="icon-btn" aria-label="Close">✕</button>
+    </form>
+    <div class="stats" id="x-records"></div>
+    <div class="toolbar tight" style="margin-top:18px">
+      <div class="seg" id="x-metrics" role="tablist"></div>
+      <span class="muted small" id="x-metric-note"></span>
+    </div>
+    <div class="chart timeline" id="x-chart"></div>
+    <div id="x-level"></div>
+    <div class="two-col" style="margin-top:18px">
+      <div><div class="card-head"><h3>Recent sessions</h3></div><ul class="list" id="x-sessions"></ul></div>
+      <div><div class="card-head"><h3>PR history</h3><span class="muted small" id="x-pr-count"></span></div><ul class="list pr-list" id="x-prs"></ul></div>
+    </div>
   </dialog>
 
   <dialog id="measure-dialog">
