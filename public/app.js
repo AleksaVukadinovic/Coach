@@ -399,6 +399,32 @@ function renderCategorySummary() {
   }));
 }
 
+// Nights the automatic sleep check left out, with a way to put each back
+const IGNORE_REASON = {
+  'auto:short': v => `Only ${fmtNum(v, 1)} h of staged sleep, likely the watch came off`,
+  'auto:long': v => `${fmtNum(v, 1)} h is longer than a night's sleep`,
+  'auto:low': v => `${fmtNum(v, 1)} h, far below your usual sleep around then`,
+  'auto:high': v => `${fmtNum(v, 1)} h, far above your usual sleep around then`,
+};
+async function renderIgnoredNights() {
+  const nights = await api('/api/sleep/ignored');
+  $('#sleep-ignored-card').hidden = !nights.length;
+  $('#sleep-ignored-sub').textContent = nights.length ? `${nights.length} night${nights.length === 1 ? '' : 's'}` : '';
+  const ul = $('#sleep-ignored');
+  ul.innerHTML = '';
+  for (const n of nights) {
+    const why = IGNORE_REASON[n.reason]?.(n.total ?? 0) ?? 'Hidden by you';
+    const li = el('li', {}, `<div><div class="title">${fmtDay(n.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div><div class="subtle"></div></div><div class="right"><button class="link-btn" type="button">Include</button></div>`);
+    li.querySelector('.subtle').textContent = why;
+    li.querySelector('button').addEventListener('click', async () => {
+      await api(`/api/sleep/include/${n.date}`, { method: 'POST' });
+      toast('Night included');
+      await loadRange();
+    });
+    ul.append(li);
+  }
+}
+
 // ---------- overview ----------
 const HIGHLIGHTS = ['steps', 'active_energy', 'exercise_min', 'sleep_total', 'resting_hr', 'hrv', 'vo2max', 'calories_in'];
 
@@ -537,7 +563,53 @@ function renderWorkoutsPage() {
   const ul = $('#workout-list');
   ul.innerHTML = list.length ? '' : '<li class="muted">No workouts in this period.</li>';
   for (const w of list.slice(0, 400)) ul.append(workoutItem(w));
+
+  renderExerciseCards();
 }
+
+// Exercise cards at the bottom of the workouts page, most sets first, for the selected period
+let woExShowAll = false;
+function renderExerciseCards() {
+  const exercises = strength?.exercises || [];
+  $('#wo-exercises-card').hidden = !exercises.length;
+  if (!exercises.length) return;
+  const grid = $('#wo-exercises');
+  grid.innerHTML = '';
+  for (const e of woExShowAll ? exercises : exercises.slice(0, 12)) {
+    const best = e.best == null ? '—'
+      : e.kind === 'weight' ? `${fmtKg(e.best)}<span class="unit">kg</span>`
+      : e.kind === 'reps' ? `${e.best}<span class="unit">reps</span>`
+      : fmtDur(e.best);
+    const bestLabel = e.kind === 'weight' ? 'best 1RM' : e.kind === 'reps' ? 'best set' : 'best';
+    const card = el('button', { className: 'ex-card', type: 'button' }, `
+      <span class="eyebrow">${esc(e.muscle)}</span>
+      <span class="name"></span>
+      <span class="value">${best}</span>
+      <span class="meta"><span>${e.sets} sets · ${e.sessions}×</span><span>${bestLabel}</span></span>`);
+    card.querySelector('.name').textContent = e.name;
+    card.title = e.name;
+    card.append(sparkline(e.spark, 'var(--c-strength)'));
+    card.addEventListener('click', () => openExercise(e.name));
+    grid.append(card);
+  }
+  const more = $('#wo-ex-more');
+  more.hidden = exercises.length <= 12;
+  more.textContent = woExShowAll ? 'Show fewer' : `Show all ${exercises.length}`;
+}
+$('#wo-ex-more').addEventListener('click', () => { woExShowAll = !woExShowAll; renderExerciseCards(); });
+
+// Close any modal dialog when clicking its backdrop. The press must start outside too,
+// so selecting text inside a dialog and releasing outside doesn't close it.
+let pressedOutside = false;
+const outside = (dlg, e) => {
+  const r = dlg.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+};
+document.addEventListener('mousedown', e => { pressedOutside = e.target instanceof HTMLDialogElement && outside(e.target, e); });
+document.addEventListener('click', e => {
+  if (e.target instanceof HTMLDialogElement && pressedOutside && outside(e.target, e)) e.target.close();
+  pressedOutside = false;
+});
 
 // ---------- workout detail ----------
 const SET_TAG = { warmup: 'W', dropset: 'D', failure: 'F' };
@@ -546,7 +618,9 @@ const fmtKg = v => (v == null ? '' : fmtNum(v, Number.isInteger(+v.toFixed(1)) ?
 const statBox = (k, v, unit = '') => v == null || v === '' ? '' : `<div class="stat"><div class="k">${k}</div><div class="v">${v}${unit ? `<small>${unit}</small>` : ''}</div></div>`;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+let openWorkoutId = null;
 async function openWorkout(id) {
+  openWorkoutId = id;
   const w = await api(`/api/workouts/${encodeURIComponent(id)}`);
   const dlg = $('#workout-dialog');
   const s = w.strength;
@@ -608,7 +682,7 @@ async function openWorkout(id) {
     box.innerHTML = `<div class="callout"><b>No exercise details yet.</b> Hevy only shares the summary with Apple Health. To see exercises and sets, export from Hevy (Profile → Settings → Export &amp; Import Data → Export Workouts) and drop the CSV on <b>Import</b>.</div>`;
   } else box.innerHTML = '';
 
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
   if (hasHr) drawHr($('#wd-hr'), w.hr_series, w.avg_hr);
 }
 
@@ -708,8 +782,10 @@ async function loadProfile() {
     S.bmi = (S.weight || []).map(p => [p[0], p[1] / (height / 100) ** 2, 'calc']);
   }
   profile.P = P;
+  profile.charts ??= ['weight'];
+  profile.goals ||= {};
   renderProfile();
-  if (page === 'profile') drawProfileChart();
+  if (page === 'profile') renderProfileCharts();
   if (page === 'home') renderHome();
 }
 
@@ -767,17 +843,20 @@ function renderProfile() {
     const m = P[k], pts = S[k];
     const [date, v] = pts[pts.length - 1];
     const d = measureDelta(m, pts);
-    const tile = el('button', { className: 'measure' + (m.derived ? ' derived' : ''), type: 'button' });
+    const g = goalProgress(k);
+    const on = profile.charts.includes(k);
+    // A label, so clicking anywhere on the tile toggles its chart checkbox
+    const tile = el('label', { className: 'measure' + (m.derived ? ' derived' : '') + (on ? ' active' : '') });
     tile.innerHTML = `
+      <input type="checkbox" class="m-check" ${on ? 'checked' : ''} aria-label="Show ${esc(m.label)} chart">
       <span class="label">${m.label}</span>
       <span class="value">${fmtNum(v, m.decimals)}<span class="unit">${m.unit}</span></span>
-      <span class="meta"><span>${agoText(date)}</span>${d ? `<span title="since ${fmtDay(d.since, { month: 'short', day: 'numeric', year: 'numeric' })}">${d.html}</span>` : ''}</span>`;
+      <span class="meta"><span>${agoText(date)}</span>${d ? `<span title="since ${fmtDay(d.since, { month: 'short', day: 'numeric', year: 'numeric' })}">${d.html}</span>` : ''}</span>
+      ${g ? `<span class="goal-mini" title="Goal ${fmtNum(g.target, m.decimals)} ${m.unit}"><span class="track"><i style="width:${g.pct}%"></i></span><span>${g.done ? 'Goal reached' : `${fmtNum(g.left, m.decimals)} ${m.unit} to goal`}</span></span>` : ''}`;
     tile.append(sparkline(pts.slice(-40), catColor('body')));
-    tile.classList.toggle('active', k === profileKey);
-    tile.addEventListener('click', () => { profileKey = k; store.set('profileKey', k); renderProfile(); drawProfileChart(); });
+    tile.querySelector('input').addEventListener('change', e => toggleChart(k, e.target.checked));
     grid.append(tile);
   }
-  if (!shown.includes(profileKey)) profileKey = shown[0] || 'weight';
 
   // Offer to hide readings that look like measurement errors
   document.querySelector('.flag-box')?.remove();
@@ -799,17 +878,159 @@ function renderProfile() {
   }
 }
 
-let profileKey = store.get('profileKey', 'weight');
+// ---------- profile charts & goals ----------
+// Chart selection and order, and goals, are stored on the server so they survive restarts and browsers.
+const saveCharts = () => api('/api/profile/charts', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ charts: profile.charts }) });
 
-function drawProfileChart() {
-  const m = profile?.P[profileKey];
-  const pts = profile?.series[profileKey] || [];
-  $('#profile-chart-card').hidden = !m || !pts.length;
-  if (!m || !pts.length) return;
-  $('#profile-chart-title').textContent = `${m.label}${m.unit ? ` (${m.unit})` : ''} · ${pts.length} reading${pts.length === 1 ? '' : 's'}`;
-  drawTimeline($('#profile-chart'), pts, m);
+function toggleChart(k, on) {
+  profile.charts = on ? [...profile.charts.filter(x => x !== k), k] : profile.charts.filter(x => x !== k);
+  saveCharts();
+  renderProfile();
+  renderProfileCharts();
+  if (on) document.querySelector(`.chart-card[data-k="${k}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
-$('#profile-entries').addEventListener('click', () => openHistory(profileKey));
+
+function moveChart(k, dir) {
+  const i = profile.charts.indexOf(k), j = i + dir;
+  if (i < 0 || j < 0 || j >= profile.charts.length) return;
+  [profile.charts[i], profile.charts[j]] = [profile.charts[j], profile.charts[i]];
+  saveCharts();
+  renderProfileCharts();
+}
+
+// Progress from where the goal started (or the first reading since it was set) towards the target
+function goalProgress(k) {
+  const g = profile.goals[k], pts = profile.series[k];
+  if (!g || !pts?.length) return null;
+  const cur = pts[pts.length - 1][1];
+  const start = g.start ?? (pts.find(p => p[0] >= g.set_at) || pts[pts.length - 1])[1];
+  const span = g.target - start;
+  const pct = span === 0 ? 100 : Math.max(0, Math.min(100, ((cur - start) / span) * 100));
+  const done = span === 0 || (span > 0 ? cur >= g.target : cur <= g.target);
+  return { ...g, start, cur, pct: done ? 100 : pct, left: Math.abs(g.target - cur), done };
+}
+
+function goalSummary(k, m) {
+  const g = goalProgress(k);
+  if (!g) return '';
+  const u = m.unit ? ` ${m.unit}` : '';
+  const by = g.by ? ` by ${fmtDay(g.by, { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+  let pace = '';
+  if (g.by && !g.done) {
+    const weeks = (Date.parse(g.by) - Date.now()) / (7 * 864e5);
+    pace = weeks > 0 ? ` · ${fmtNum(g.left / weeks, m.decimals === 0 ? 1 : 2)}${u}/week needed` : ' · past the date';
+  }
+  return `<span class="goal-sum"><span class="track"><i style="width:${g.pct}%"></i></span><b>Goal ${fmtNum(g.target, m.decimals)}${u}</b>${by} · ${g.done ? 'reached' : `${fmtNum(g.left, m.decimals)}${u} to go`}${pace}</span>`;
+}
+
+function renderProfileCharts() {
+  const wrap = $('#profile-charts');
+  if (!profile || !wrap) return;
+  const { P, series: S } = profile;
+  const keys = profile.charts.filter(k => P[k] && S[k]?.length);
+  wrap.innerHTML = keys.length ? '' : '<div class="chart-hint muted small">Tick a measurement above to chart it here.</div>';
+  keys.forEach((k, i) => {
+    const m = P[k], pts = S[k];
+    const card = el('section', { className: 'card block chart-card' });
+    card.dataset.k = k;
+    card.innerHTML = `
+      <div class="card-head cc-head">
+        <div class="cc-title"><span class="handle" title="Drag to reorder" aria-hidden="true">⠿</span><h3>${esc(m.label)}${m.unit ? ` <span class="muted">(${m.unit})</span>` : ''}</h3><span class="muted small">${pts.length} reading${pts.length === 1 ? '' : 's'}</span></div>
+        <div class="cc-actions">
+          <button class="link-btn" data-act="goal" type="button">${profile.goals[k] ? 'Edit goal' : 'Set goal'}</button>
+          ${m.derived ? '' : '<button class="link-btn" data-act="entries" type="button">Entries</button>'}
+          <button class="icon-btn" data-act="up" type="button" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="icon-btn" data-act="down" type="button" title="Move down" ${i === keys.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="icon-btn" data-act="remove" type="button" title="Hide chart">✕</button>
+        </div>
+      </div>
+      ${goalSummary(k, m)}
+      <div class="chart timeline tall"></div>`;
+    card.querySelector('[data-act="goal"]').addEventListener('click', () => openGoal(k));
+    card.querySelector('[data-act="entries"]')?.addEventListener('click', () => openHistory(k));
+    card.querySelector('[data-act="up"]').addEventListener('click', () => moveChart(k, -1));
+    card.querySelector('[data-act="down"]').addEventListener('click', () => moveChart(k, 1));
+    card.querySelector('[data-act="remove"]').addEventListener('click', () => toggleChart(k, false));
+    enableDrag(card);
+    wrap.append(card);
+    drawTimeline(card.querySelector('.chart'), pts, m, catColor('body'), profile.goals[k]);
+  });
+}
+
+// Drag a chart by its handle; cards shift live and the new order is saved on drop
+let dragCard = null;
+function enableDrag(card) {
+  const handle = card.querySelector('.handle');
+  handle.addEventListener('mousedown', () => (card.draggable = true));
+  card.addEventListener('dragstart', e => {
+    dragCard = card;
+    card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', card.dataset.k);
+  });
+  card.addEventListener('dragend', () => {
+    card.draggable = false;
+    card.classList.remove('dragging');
+    dragCard = null;
+    const order = [...document.querySelectorAll('#profile-charts .chart-card')].map(c => c.dataset.k);
+    if (order.join() !== profile.charts.filter(k => order.includes(k)).join()) {
+      profile.charts = [...order, ...profile.charts.filter(k => !order.includes(k))];
+      saveCharts();
+      renderProfileCharts();
+    }
+  });
+  card.addEventListener('dragover', e => {
+    if (!dragCard || dragCard === card) return;
+    e.preventDefault();
+    const r = card.getBoundingClientRect();
+    card.parentNode.insertBefore(dragCard, e.clientY < r.top + r.height / 2 ? card : card.nextSibling);
+  });
+  card.addEventListener('drop', e => e.preventDefault());
+}
+document.addEventListener('mouseup', () => document.querySelectorAll('.chart-card[draggable="true"]').forEach(c => { if (c !== dragCard) c.draggable = false; }));
+
+// Goal dialog
+const goalDlg = $('#goal-dialog');
+let goalKey = null;
+function openGoal(k) {
+  goalKey = k;
+  const m = profile.P[k], g = profile.goals[k];
+  const cur = profile.series[k]?.at(-1)?.[1];
+  $('#goal-title').textContent = `${g ? 'Edit' : 'Set'} goal · ${m.label}`;
+  $('#goal-unit').textContent = m.unit;
+  $('#goal-target').value = g?.target ?? '';
+  $('#goal-target').placeholder = cur != null ? fmtNum(cur, m.decimals) : '';
+  $('#goal-by').value = g?.by ?? '';
+  $('#goal-by').min = new Date().toLocaleDateString('sv');
+  $('#goal-remove').hidden = !g;
+  $('#goal-hint').textContent = g
+    ? `Started at ${fmtNum(g.start, m.decimals)} ${m.unit} on ${fmtDay(g.set_at, { month: 'short', day: 'numeric', year: 'numeric' })}. Now ${fmtNum(cur, m.decimals)} ${m.unit}.`
+    : `You're at ${fmtNum(cur, m.decimals)} ${m.unit} now; progress is measured from here.`;
+  goalDlg.showModal();
+  $('#goal-target').focus();
+}
+async function saveGoal() {
+  const target = Number($('#goal-target').value);
+  if (!(target > 0)) return toast('Enter a target value');
+  const start = profile.series[goalKey]?.at(-1)?.[1];
+  const r = await api(`/api/profile/goals/${goalKey}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target, by: $('#goal-by').value || null, start }) });
+  profile.goals = r.goals;
+  if (!profile.charts.includes(goalKey)) { profile.charts.push(goalKey); saveCharts(); }
+  goalDlg.close();
+  toast('Goal saved');
+  renderProfile();
+  renderProfileCharts();
+}
+$('#goal-save').addEventListener('click', saveGoal);
+$('#goal-target').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveGoal(); } });
+$('#goal-remove').addEventListener('click', async () => {
+  const r = await api(`/api/profile/goals/${goalKey}`, { method: 'DELETE' });
+  profile.goals = r.goals;
+  goalDlg.close();
+  toast('Goal removed');
+  renderProfile();
+  renderProfileCharts();
+});
 
 // add measurement
 const measureDlg = $('#measure-dialog');
@@ -874,7 +1095,8 @@ function openHistory(k) {
 $('#h-add').addEventListener('click', () => openMeasure(historyKey));
 
 // Line over real time (measurements are irregular), with a dot per reading
-function drawTimeline(container, pts, m, color = catColor('body')) {
+// goal: optional { target } drawn as a dashed target line, kept inside the y-range
+function drawTimeline(container, pts, m, color = catColor('body'), goal = null) {
   container.innerHTML = '';
   const W = container.clientWidth, H = container.clientHeight;
   if (W < 100 || !pts.length) return;
@@ -885,7 +1107,7 @@ function drawTimeline(container, pts, m, color = catColor('body')) {
   const ts = pts.map(p => new Date(p[0] + 'T12:00:00').getTime());
   let t0 = ts[0], t1 = ts[ts.length - 1];
   if (t1 - t0 < 864e5 * 14) { t0 -= 864e5 * 7; t1 += 864e5 * 7; }
-  const vs = pts.map(p => p[1]);
+  const vs = [...pts.map(p => p[1]), ...(goal ? [goal.target] : [])];
   const span = Math.max(...vs) - Math.min(...vs);
   const ticks = niceTicks(Math.min(...vs) - (span * 0.15 || 1), Math.max(...vs) + (span * 0.15 || 1), 4);
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
@@ -908,6 +1130,13 @@ function drawTimeline(container, pts, m, color = catColor('body')) {
     axis.append(tx);
   }
   root.append(axis);
+  if (goal) {
+    const gy = Y(goal.target);
+    root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: gy, y2: gy, stroke: 'var(--text-2)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
+    const gl = svg('text', { x: W - pad.r - 4, y: gy - 6, 'text-anchor': 'end', fill: 'var(--text-2)', 'font-size': 11, 'font-weight': 600 });
+    gl.textContent = `Goal ${fmtNum(goal.target, m.decimals)}${m.unit ? ` ${m.unit}` : ''}`;
+    root.append(gl);
+  }
   root.append(svg('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${X(ts[i]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(''), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   const dots = pts.map((p, i) => {
     const c = svg('circle', { cx: X(ts[i]), cy: Y(p[1]), r: pts.length > 60 ? 2 : 3.5, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 });
@@ -977,7 +1206,9 @@ function levelHtml(l) {
   return `
     <div class="lv-top"><span class="nm">${esc(l.exercise)}</span><span class="lv">${l.level}</span></div>
     <div class="lv-bar">${segs}<b style="left:${Math.max(1, Math.min(99, pos))}%"></b></div>
-    <div class="lv-sub"><span>1RM ${fmtKg(l.e1rm)} kg${l.perHand ? ' per hand' : ''} · ${l.ratio.toFixed(2)}× BW</span><span>stronger than ~${l.percentile}%${toNext}</span></div>`;
+    <div class="lv-sub"><span>Best 1RM ${fmtKg(l.e1rm)} kg${l.perHand ? ' per hand' : ''} · ${fmtDay(l.date, { month: 'short', year: 'numeric' })} · ${l.ratio.toFixed(2)}× BW</span><span>stronger than ~${l.percentile}%${toNext}</span></div>
+    ${!l.recent ? '<div class="lv-recent">Not trained in the last 6 months</div>'
+      : l.recent.e1rm < l.e1rm * 0.95 ? `<div class="lv-recent">Last 6 months: ${fmtKg(l.recent.e1rm)} kg · ${Math.round((l.recent.e1rm / l.e1rm) * 100)}% of best</div>` : ''}`;
 }
 
 function prItem(p, withExercise = true) {
@@ -1020,7 +1251,7 @@ function renderStrength() {
     levels.append(li);
   }
   $('#level-note').textContent = s.levels.length
-    ? 'Approximate. Based on widely used bodyweight-ratio strength standards (Beginner→Elite ≈ stronger than 5/20/50/80/95% of lifters), scaled to your bodyweight, age and sex, using your best estimated 1RM from the last 6 months. Machine weights vary between gyms.'
+    ? 'Approximate. Based on widely used bodyweight-ratio strength standards (Beginner→Elite ≈ stronger than 5/20/50/80/95% of lifters), scaled to your bodyweight, age and sex, using your all-time best estimated 1RM. Machine weights vary between gyms.'
     : '';
 
   const exList = $('#ex-list');
@@ -1090,6 +1321,7 @@ let exDetail = null, exMetric = null;
 async function openExercise(name) {
   const d = exDetail = await api(`/api/strength/exercise?name=${encodeURIComponent(name)}`);
   $('#x-title').textContent = d.name;
+  showRename(false);
   const sel = $('#x-muscle');
   sel.innerHTML = MUSCLE_CHOICES.map(m => `<option ${m === d.muscle ? 'selected' : ''}>${m}</option>`).join('');
   sel.onchange = () => assignMuscle(d.name, sel.value).then(() => (exDetail.muscle = sel.value));
@@ -1130,6 +1362,34 @@ async function openExercise(name) {
   if (!exDlg.open) exDlg.showModal();
   drawExerciseChart();
 }
+
+// Rename an exercise; the server remembers it so later Hevy imports use the new name too
+function showRename(on) {
+  $('#x-title-row').hidden = on;
+  $('#x-rename-row').hidden = !on;
+  if (on) {
+    const input = $('#x-rename-input');
+    input.value = exDetail.name;
+    input.focus();
+    input.select();
+  }
+}
+async function saveRename() {
+  const from = exDetail.name, to = $('#x-rename-input').value.trim();
+  if (!to || to === from) return showRename(false);
+  const { name } = await api('/api/strength/rename', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) });
+  toast(`Renamed to ${name}`);
+  reloadStrength();
+  if ($('#workout-dialog').open && openWorkoutId) openWorkout(openWorkoutId);
+  openExercise(name);
+}
+$('#x-rename').addEventListener('click', () => showRename(true));
+$('#x-rename-cancel').addEventListener('click', () => showRename(false));
+$('#x-rename-save').addEventListener('click', saveRename);
+$('#x-rename-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); saveRename(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showRename(false); }
+});
 
 function drawExerciseChart() {
   const d = exDetail;
@@ -1298,11 +1558,12 @@ function showPage() {
     renderFocus();
     renderCards();
     renderCategorySummary();
+    if (page === 'sleep') renderIgnoredNights();
   } else if (page === 'home') renderHome();
   else if (page === 'workouts') renderWorkoutsPage();
   else if (page === 'strength' && strength) renderStrength();
   else if (page === 'reports' && report) renderReport();
-  else if (page === 'profile' && profile) drawProfileChart();
+  else if (page === 'profile' && profile) renderProfileCharts();
 }
 
 function renderSidebar() {

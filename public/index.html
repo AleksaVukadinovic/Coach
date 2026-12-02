@@ -92,10 +92,7 @@
         </div>
         <div class="measure-grid" id="measure-grid"></div>
       </section>
-      <section class="card block" id="profile-chart-card" data-pages="profile">
-        <div class="card-head"><h3 id="profile-chart-title"></h3><button class="link-btn" id="profile-entries" type="button">All entries</button></div>
-        <div class="chart timeline tall" id="profile-chart"></div>
-      </section>
+      <div id="profile-charts" data-pages="profile"></div>
 
       <!-- Health categories -->
       <section class="focus card" id="focus" data-pages="activity heart sleep nutrition mind">
@@ -118,6 +115,12 @@
         <div class="table-wrap"><table class="summary" id="cat-table"></table></div>
       </section>
 
+      <section class="card block" id="sleep-ignored-card" data-pages="sleep" hidden>
+        <div class="card-head"><h3>Ignored nights</h3><span class="muted small" id="sleep-ignored-sub"></span></div>
+        <p class="muted small" style="margin:0 0 8px">Only staged sleep (deep, core, REM) is counted. Nights that can't be real sleep, like the watch coming off after an hour, are left out of every chart, average and the Claude export.</p>
+        <ul class="list" id="sleep-ignored"></ul>
+      </section>
+
       <!-- Workouts -->
       <div data-pages="workouts">
         <div class="stats block" id="wo-stats"></div>
@@ -130,6 +133,11 @@
           <div class="card-head"><h3>Sessions</h3><span class="muted" id="workout-summary"></span></div>
           <div id="workout-mix" class="chips filters"></div>
           <ul class="list" id="workout-list"></ul>
+        </section>
+        <section class="card block" id="wo-exercises-card" hidden>
+          <div class="card-head"><h3>Most common exercises</h3><a class="see-all" href="/strength" data-link>Strength →</a></div>
+          <div class="ex-cards" id="wo-exercises"></div>
+          <button class="link-btn more" id="wo-ex-more" hidden></button>
         </section>
       </div>
 
@@ -275,7 +283,12 @@
     <form method="dialog" class="dlg-head">
       <div>
         <div class="eyebrow"><select id="x-muscle" class="inline-select" aria-label="Muscle group"></select></div>
-        <h3 id="x-title"></h3>
+        <div class="title-row" id="x-title-row"><h3 id="x-title"></h3><button class="link-btn" id="x-rename" type="button">Rename</button></div>
+        <div class="rename-row" id="x-rename-row" hidden>
+          <input type="text" id="x-rename-input" maxlength="80" aria-label="Exercise name">
+          <button class="btn primary" type="button" id="x-rename-save">Save</button>
+          <button class="link-btn" type="button" id="x-rename-cancel">Cancel</button>
+        </div>
         <div class="muted small" id="x-sub"></div>
       </div>
       <button class="icon-btn" aria-label="Close">✕</button>
@@ -290,6 +303,16 @@
     <div class="two-col" style="margin-top:18px">
       <div><div class="card-head"><h3>Recent sessions</h3></div><ul class="list" id="x-sessions"></ul></div>
       <div><div class="card-head"><h3>PR history</h3><span class="muted small" id="x-pr-count"></span></div><ul class="list pr-list" id="x-prs"></ul></div>
+    </div>
+  </dialog>
+
+  <dialog id="goal-dialog">
+    <form method="dialog" class="dlg-head"><h3 id="goal-title">Set goal</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="measure-form">
+      <label>Target<span class="with-unit"><input type="number" id="goal-target" step="0.1" min="0" inputmode="decimal"><span id="goal-unit"></span></span></label>
+      <label>By <span class="muted">(optional)</span><input type="date" id="goal-by"></label>
+      <p class="muted small" id="goal-hint" style="margin:0"></p>
+      <div class="dlg-actions"><button class="btn primary" type="button" id="goal-save">Save goal</button><button class="link-btn" type="button" id="goal-remove">Remove goal</button></div>
     </div>
   </dialog>
 

@@ -5,7 +5,8 @@ import { pipeline } from 'node:stream/promises';
 import { db, DATA_DIR, getSetting, setSetting, writeDaily, transaction, VISIBLE } from './lib/db.js';
 import { METRICS, CATEGORIES } from './lib/metrics.js';
 import { runImport } from './lib/runImport.js';
-import { sessionForWorkout, workoutIdsWithSets } from './lib/hevy.js';
+import { flagSleepOutliers, ignoredNights, includeNight } from './lib/sleep.js';
+import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hevy.js';
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
 import { buildMarkdown, buildDailyCsv, buildWorkoutsCsv, buildStrengthCsv, writeExports, EXPORT_DIR } from './lib/exporter.js';
@@ -106,6 +107,7 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/ingest' && req.method === 'POST') {
     const result = ingestHealthAutoExport(await readJson(req));
+    flagSleepOutliers();
     refreshExports();
     console.log(`[sync] ${result.points} points → ${result.values} daily values, ${result.workouts} workouts`);
     return send(res, 200, { ok: true, ...result });
@@ -126,6 +128,14 @@ async function handleApi(req, res, url) {
     refreshExports();
     return send(res, 200, { ok: true });
   }
+  if (p === '/api/strength/rename' && req.method === 'PUT') {
+    const { from, to } = await readJson(req);
+    const name = String(to || '').trim().replace(/\s+/g, ' ');
+    if (!from || !name || name.length > 80) return send(res, 400, { error: 'Give the exercise a name (up to 80 characters)' });
+    renameExercise(from, name);
+    refreshExports();
+    return send(res, 200, { ok: true, name });
+  }
   if (p === '/api/report') {
     const months = reportMonths();
     const month = /^\d{4}-\d{2}$/.test(q.month || '') ? q.month : months[0];
@@ -144,7 +154,37 @@ async function handleApi(req, res, url) {
       sex: getSetting('profile_sex'),
       metrics: body.map(({ key, label, unit, better, decimals, manual }) => ({ key, label, unit, better, decimals, manual: !!manual })),
       series,
+      charts: JSON.parse(getSetting('profile_charts', 'null')), // ordered list of measurements shown as charts
+      goals: JSON.parse(getSetting('measurement_goals', '{}')),
     });
+  }
+
+  if (p === '/api/profile/charts' && req.method === 'PUT') {
+    const { charts } = await readJson(req);
+    if (!Array.isArray(charts) || charts.length > 30 || !charts.every(k => /^\w{1,30}$/.test(k))) return send(res, 400, { error: 'Bad chart list' });
+    setSetting('profile_charts', JSON.stringify([...new Set(charts)]));
+    return send(res, 200, { ok: true });
+  }
+
+  // Goal per measurement: { target, by? }. The value at the time the goal was first set is kept as its start.
+  const gm = /^\/api\/profile\/goals\/(\w+)$/.exec(p);
+  if (gm) {
+    const goals = JSON.parse(getSetting('measurement_goals', '{}'));
+    if (req.method === 'DELETE') delete goals[gm[1]];
+    else if (req.method === 'PUT') {
+      const { target, by, start } = await readJson(req);
+      const t = Number(target);
+      if (!(t > 0) || (by && !/^\d{4}-\d{2}-\d{2}$/.test(by))) return send(res, 400, { error: 'Need a positive target and an optional YYYY-MM-DD date' });
+      const prev = goals[gm[1]];
+      goals[gm[1]] = {
+        target: t, by: by || null,
+        start: prev?.start ?? (Number.isFinite(Number(start)) ? Number(start) : null),
+        set_at: prev?.set_at ?? new Date().toLocaleDateString('sv'),
+      };
+    }
+    setSetting('measurement_goals', JSON.stringify(goals));
+    refreshExports();
+    return send(res, 200, { ok: true, goals });
   }
 
   if (p === '/api/measurements' && req.method === 'PUT') {
@@ -153,6 +193,14 @@ async function handleApi(req, res, url) {
     const v = Number(value);
     if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(v > 0)) return send(res, 400, { error: 'Need a date, a body measurement and a positive value' });
     writeDaily([{ date, metric, value: v }], 'manual');
+    refreshExports();
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/sleep/ignored') return send(res, 200, ignoredNights());
+  const sk = /^\/api\/sleep\/include\/(\d{4}-\d{2}-\d{2})$/.exec(p);
+  if (sk && req.method === 'POST') {
+    includeNight(sk[1]);
     refreshExports();
     return send(res, 200, { ok: true });
   }

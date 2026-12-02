@@ -351,7 +351,7 @@ section.strength, section.report { margin-bottom: 20px; }
 .radar .lbl { fill: var(--text-2); font-size: 12px; font-weight: 500; }
 .radar .cnt { fill: var(--text-3); font-size: 11px; }
 
-.levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 330px; overflow: auto; }
+.levels { list-style: none; margin: 0 -8px; padding: 0 8px; display: grid; gap: 4px; max-height: 360px; overflow-y: auto; overflow-x: hidden; }
 .levels li { padding: 8px 8px; margin: 0 -8px; border-radius: 9px; cursor: pointer; }
 .levels li:hover { background: var(--surface-2); }
 .lv-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
@@ -361,7 +361,8 @@ section.strength, section.report { margin-bottom: 20px; }
 .lv-bar i { border-radius: 2px; background: var(--surface-2); }
 .lv-bar i.on { background: var(--c-strength); }
 .lv-bar b { position: absolute; top: -3px; width: 4px; height: 12px; border-radius: 2px; background: var(--text); transform: translateX(-50%); box-shadow: 0 0 0 2px var(--bg); }
-.lv-sub { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-3); }
+.lv-sub { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; row-gap: 1px; font-size: 11.5px; color: var(--text-3); }
+.lv-sub span { white-space: nowrap; }
 .lv-scale { display: grid; grid-template-columns: repeat(5, 1fr); font-size: 10.5px; color: var(--text-3); text-align: center; margin-top: 2px; }
 
 .ex-list li, .pr-list li { cursor: pointer; margin: 0 -8px; padding: 9px 8px; border-radius: 9px; }
@@ -404,6 +405,51 @@ section.strength, section.report { margin-bottom: 20px; }
 .callout.tight { margin: 0 0 12px; }
 .callout select { width: auto; margin-left: 6px; padding: 3px 6px; }
 
+/* Profile tiles with chart checkboxes */
+label.measure { position: relative; user-select: none; }
+.m-check {
+  position: absolute; top: 10px; right: 10px; width: 16px; height: 16px; margin: 0; cursor: pointer;
+  appearance: none; border: 1.5px solid var(--text-3); border-radius: 5px; background: transparent; transition: background .15s, border-color .15s;
+}
+.m-check:checked { background: var(--c-body); border-color: var(--c-body); }
+.m-check:checked::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.m-check:focus-visible { outline: 2px solid var(--c-body); outline-offset: 2px; }
+label.measure .label { padding-right: 22px; }
+.goal-mini { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); margin-top: 3px; }
+.goal-mini .track, .goal-sum .track { position: relative; flex: 1; height: 4px; border-radius: 99px; background: var(--surface-2); overflow: hidden; max-width: 70px; }
+.goal-mini .track i, .goal-sum .track i { position: absolute; inset: 0 auto 0 0; background: var(--c-body); border-radius: 99px; }
+
+/* Profile chart stack */
+.chart-hint { padding: 18px; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius); margin-bottom: 20px; }
+.cc-head { flex-wrap: wrap; align-items: center; }
+.cc-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cc-title h3 .muted { font-weight: 500; }
+.cc-actions { display: flex; align-items: center; gap: 2px; }
+.cc-actions .icon-btn:disabled { opacity: .25; cursor: default; }
+.handle { cursor: grab; color: var(--text-3); font-size: 15px; line-height: 1; padding: 2px 2px; border-radius: 5px; align-self: center; }
+.handle:hover { color: var(--text); background: var(--surface-2); }
+.chart-card.dragging { opacity: .45; outline: 2px dashed var(--border); }
+.goal-sum { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); margin: -4px 0 6px; flex-wrap: wrap; }
+.goal-sum .track { max-width: 120px; min-width: 80px; height: 6px; flex: none; width: 120px; }
+.goal-sum b { color: var(--text); font-weight: 600; }
+
+.title-row { display: flex; align-items: baseline; gap: 8px; }
+.rename-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; }
+.rename-row input { width: min(380px, 60vw); font-size: 16px; font-weight: 600; }
+.ex-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.ex-card {
+  text-align: left; font: inherit; color: inherit; cursor: pointer; min-width: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px 10px;
+  display: flex; flex-direction: column; gap: 2px; transition: border-color .15s;
+}
+.ex-card:hover { border-color: var(--text-3); }
+.ex-card .eyebrow { margin: 0; font-size: 10.5px; }
+.ex-card .name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ex-card .value { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin-top: 4px; }
+.ex-card .value .unit { font-size: 12px; font-weight: 500; color: var(--text-3); margin-left: 3px; letter-spacing: 0; }
+.ex-card .meta { display: flex; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-3); }
+.ex-card svg { width: 100%; height: 26px; margin-top: 6px; display: block; }
+
 /* Workout list + detail */
 .list li.clickable { cursor: pointer; margin: 0 -10px; padding: 10px; border-radius: 10px; }
 .list li.clickable:hover { background: var(--surface-2); }
@@ -441,3 +487,4 @@ section.strength, section.report { margin-bottom: 20px; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 100; }
 .measure.active { border-color: var(--text); }
 .chart-empty { height: 100%; display: grid; place-items: center; color: var(--text-3); font-size: 13px; border: 1px dashed var(--border); border-radius: 12px; text-align: center; padding: 0 16px; }
+.lv-recent { font-size: 11.5px; color: var(--c-nutrition); margin-top: 2px; }
