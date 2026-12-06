@@ -709,6 +709,29 @@ function renderHome() {
   }
 }
 
+// Minimal line icons (24×24, stroked) for each kind of workout, with the colour of its family
+const WORKOUT_KINDS = {
+  push: ['Push', 'var(--c-activity)', '<path d="M5 4.5h14"/><path d="M12 20V8.5"/><path d="m7.5 12.5 4.5-4.5 4.5 4.5"/>'],
+  pull: ['Pull', 'var(--c-strength)', '<path d="M5 4.5h14"/><path d="M12 8.5V20"/><path d="m7.5 15.5 4.5 4.5 4.5-4.5"/>'],
+  legs: ['Legs', 'var(--c-body)', '<circle cx="12" cy="3.8" r="1.7"/><path d="M4.5 7.5h15"/><path d="M12 7.5v5l-3.8 2.3 1.6 5.4M12 12.5l3.8 2.3-1.6 5.4"/>'],
+  core: ['Core', 'var(--c-nutrition)', '<circle cx="5" cy="8.6" r="1.7"/><path d="m7 10.3 12.5 3.2M7.4 10.6 6.8 16H9.5M19.5 13.5v2.7"/><path d="M3 18.5h18"/>'],
+  arms: ['Arms', 'var(--c-mind)', '<path d="M4 19.5c0-5 1.8-8.6 5.8-9.6L11.3 5h4.2l-1.1 3.7c3.9.5 5.9 3.2 5.9 6.2 0 2.8-2.3 4.6-5.6 4.6H4Z"/><path d="M8.6 14.6c1.7-1.8 4.6-2 6.8-.3"/>'],
+  upper: ['Upper body', 'var(--c-sleep)', '<path d="M8.5 4.5 4 8l2.2 3.2 2.3-1.4V20h7v-10.2l2.3 1.4L20 8l-4.5-3.5h-7Z"/><path d="M10 4.5a2 2 0 0 0 4 0"/>'],
+  full: ['Full body', 'var(--c-sleep)', '<circle cx="12" cy="4.5" r="1.9"/><path d="M12 8v6.5M6 10.5h12M12 14.5 8.5 20.5M12 14.5l3.5 6"/>'],
+  walk: ['Walk', 'var(--c-heart)', '<circle cx="13" cy="4.3" r="1.8"/><path d="m12.2 8-2.4 4.6 3 2.4v5.5M9.8 12.6 7.6 20.5M12.2 8l3 3.5h3M12.2 8 8.7 10l-1.4 2.8"/>'],
+  run: ['Run', 'var(--c-heart)', '<circle cx="15" cy="4.3" r="1.8"/><path d="m13.5 8.2-3.2 4 3.6 2.6-1.4 5.7M10.3 12.2l-3.8 2M13.5 8.2l2.8 2.8 3.2-.8M13.5 8.2 9.2 8.7 7.4 11"/>'],
+  cycle: ['Cycle', 'var(--c-heart)', '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="m6 16 4-7h5.5L18 16M10 9l2.5 7H6M14 5.5h2.2"/>'],
+  swim: ['Swim', 'var(--c-heart)', '<path d="M3 15.5c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 4.5 0 3-1.2 4.5 0M3 19.5c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 4.5 0 3-1.2 4.5 0"/><circle cx="16" cy="6" r="1.8"/><path d="m6 11.5 4.5-3.2 3.5 3"/>'],
+  cardio: ['Cardio', 'var(--c-heart)', '<path d="M3 12h4l2-5 4 10 2-5h6"/>'],
+  mobility: ['Mobility', 'var(--c-mind)', '<circle cx="12" cy="4.5" r="1.8"/><path d="M12 8v5.5M6.5 10.5 12 13l5.5-2.5"/><path d="M4.5 18.5c2.2-2.6 4.7-3.8 7.5-3.8s5.3 1.2 7.5 3.8M4.5 18.5h15"/>'],
+  strength: ['Strength', 'var(--text-2)', '<path d="M6.5 7v10M17.5 7v10M4 9.5v5M20 9.5v5M6.5 12h11"/>'],
+  other: ['Workout', 'var(--text-2)', '<circle cx="12" cy="13" r="7"/><path d="M12 13V9.5M10 3h4"/>'],
+};
+const workoutIcon = kind => {
+  const [label, color, paths] = WORKOUT_KINDS[kind] || WORKOUT_KINDS.other;
+  return `<span class="wk-ico" style="--k:${color}" title="${label}" aria-label="${label}" role="img"><svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg></span>`;
+};
+
 function workoutItem(w) {
   const bits = [
     w.duration_min ? `${Math.round(w.duration_min)} min` : null,
@@ -716,7 +739,7 @@ function workoutItem(w) {
     w.energy_kcal ? `${Math.round(w.energy_kcal)} kcal` : null,
   ].filter(Boolean).join(' · ');
   const hr = w.avg_hr ? `♥ ${Math.round(w.avg_hr)}${w.max_hr ? ` / ${Math.round(w.max_hr)}` : ''} bpm` : '';
-  const li = el('li', { className: 'clickable', tabIndex: 0 }, `<div><div class="title"></div><div class="subtle"></div></div><div class="right">${bits}<div class="subtle">${hr}</div></div>`);
+  const li = el('li', { className: 'clickable wk-item', tabIndex: 0 }, `${workoutIcon(w.kind)}<div class="main"><div class="title"></div><div class="subtle"></div></div><div class="right">${bits}<div class="subtle">${hr}</div></div>`);
   li.querySelector('.title').textContent = w.title || w.type;
   if (w.has_sets) li.querySelector('.title').append(el('span', { className: 'badge', textContent: 'SETS' }));
   li.querySelector('.subtle').textContent = `${w.title ? w.type + ' · ' : ''}${fmtDay(w.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${w.start.slice(11, 16)}`;

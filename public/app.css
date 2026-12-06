@@ -582,3 +582,13 @@ h2 .info, h3 .info { width: 15px; height: 15px; font-size: 10px; vertical-align:
 .eyebrow .info { vertical-align: 0; }
 .tooltip.wide { white-space: normal; width: max-content; max-width: 300px; line-height: 1.45; padding: 9px 12px; }
 .tooltip .info-read { margin-top: 6px; opacity: .75; }
+
+/* Workout kind icons in session lists */
+.list li.wk-item { justify-content: flex-start; gap: 12px; }
+.wk-item .main { flex: 1; min-width: 0; }
+.wk-item .main .title, .wk-item .main .subtle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-ico {
+  width: 34px; height: 34px; flex: none; border-radius: 10px; display: grid; place-items: center;
+  color: var(--k); background: color-mix(in srgb, var(--k) 15%, transparent);
+}
+.wk-ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

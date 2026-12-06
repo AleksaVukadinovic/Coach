@@ -7,6 +7,7 @@ import { METRICS, CATEGORIES, INFO } from './lib/metrics.js';
 import { runImport } from './lib/runImport.js';
 import { flagSleepOutliers, ignoredNights, includeNight } from './lib/sleep.js';
 import { readinessSeries } from './lib/readiness.js';
+import { workoutKinds } from './lib/workoutKind.js';
 import { computeInsights } from './lib/insights.js';
 import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hevy.js';
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
@@ -82,7 +83,8 @@ async function handleApi(req, res, url) {
     const list = db.prepare('SELECT id, date, start, end, type, title, duration_min, distance_km, energy_kcal, avg_hr, max_hr, source, origin FROM workouts WHERE date BETWEEN ? AND ? ORDER BY start DESC')
       .all(q.from || '0000-00-00', q.to || '9999-99-99');
     const withSets = workoutIdsWithSets(list);
-    return send(res, 200, list.map(w => ({ ...w, has_sets: withSets.has(w.id) })));
+    const kinds = workoutKinds(list);
+    return send(res, 200, list.map(w => ({ ...w, has_sets: withSets.has(w.id), kind: kinds.get(w.id) })));
   }
 
   if (p.startsWith('/api/workouts/')) {
