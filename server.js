@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { db, DATA_DIR, getSetting, setSetting, writeDaily, transaction, VISIBLE } from './lib/db.js';
-import { METRICS, CATEGORIES } from './lib/metrics.js';
+import { METRICS, CATEGORIES, INFO } from './lib/metrics.js';
 import { runImport } from './lib/runImport.js';
 import { flagSleepOutliers, ignoredNights, includeNight } from './lib/sleep.js';
+import { readinessSeries } from './lib/readiness.js';
+import { computeInsights } from './lib/insights.js';
 import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hevy.js';
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
@@ -57,6 +59,7 @@ function meta() {
     lastSync: last('sync'),
     lastHevy: last('hevy'),
     exportDir: EXPORT_DIR,
+    info: INFO, // ⓘ tooltip text per metric key
     syncProtected: !!SYNC_TOKEN,
   };
 }
@@ -85,7 +88,14 @@ async function handleApi(req, res, url) {
   if (p.startsWith('/api/workouts/')) {
     const w = db.prepare('SELECT * FROM workouts WHERE id = ?').get(decodeURIComponent(p.slice('/api/workouts/'.length)));
     if (!w) return send(res, 404, { error: 'Workout not found' });
-    return send(res, 200, { ...w, hr_series: w.hr_series ? JSON.parse(w.hr_series) : [], strength: sessionForWorkout(w.start) });
+    const route = db.prepare('SELECT points FROM workout_routes WHERE workout_id = ?').get(w.id);
+    return send(res, 200, {
+      ...w,
+      hr_series: w.hr_series ? JSON.parse(w.hr_series) : [],
+      details: w.details ? JSON.parse(w.details) : {},
+      route: route ? JSON.parse(route.points) : [],
+      strength: sessionForWorkout(w.start),
+    });
   }
 
   if (p === '/api/import' && req.method === 'POST') {
@@ -197,6 +207,8 @@ async function handleApi(req, res, url) {
     return send(res, 200, { ok: true });
   }
 
+  if (p === '/api/readiness') return send(res, 200, readinessSeries(q.from, q.to));
+  if (p === '/api/insights') return send(res, 200, computeInsights());
   if (p === '/api/sleep/ignored') return send(res, 200, ignoredNights());
   const sk = /^\/api\/sleep\/include\/(\d{4}-\d{2}-\d{2})$/.exec(p);
   if (sk && req.method === 'POST') {

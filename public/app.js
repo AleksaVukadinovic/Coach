@@ -279,7 +279,7 @@ function renderFocus() {
   const dl = delta(m, cur, before);
 
   $('#focus-cat').textContent = cat?.label || '';
-  $('#focus-title').textContent = m.label;
+  $('#focus-title').innerHTML = `${esc(m.label)}${infoIcon(m.key, m.label)}`;
   $('#focus-value').textContent = fmtNum(cur, m.decimals);
   $('#focus-unit').textContent = m.unit;
   $('#focus-delta').innerHTML = `${m.agg === 'last' ? 'latest' : m.agg === 'sum' ? 'daily average' : 'average'}${dl ? ` · ${dl.html} vs previous ${range === 'all' ? '' : range + ' days'}` : ''}`;
@@ -363,7 +363,7 @@ function metricCard(m, onClick) {
   const dl = delta(m, cur, stat(m, prev[m.key]));
   const card = el('button', { className: 'metric', type: 'button' });
   card.innerHTML = `
-    <span class="label">${m.label}</span>
+    <span class="label">${m.label}${infoIcon(m.key, m.label)}</span>
     <span class="value">${fmtNum(cur, m.decimals)}<span class="unit">${m.unit}</span></span>
     <span class="meta"><span>${m.agg === 'last' ? 'latest' : m.agg === 'sum' ? 'avg / day' : 'average'}</span>${dl ? dl.html : ''}</span>`;
   card.append(sparkline(bucket(pts, unit === 'day' && b.days > 60 ? 'week' : unit), catColor(m.category)));
@@ -379,14 +379,14 @@ function renderCategorySummary() {
   const head = `<thead><tr><th>Metric</th><th>Average</th><th>Lowest</th><th>Highest</th>${range === 'all' ? '' : '<th>Previous</th><th>Change</th>'}<th>Days with data</th></tr></thead>`;
   const rows = M.map(m => {
     const pts = series[m.key] || [];
-    if (!pts.length) return `<tr data-k="${m.key}"><td>${m.label}</td><td colspan="${range === 'all' ? 4 : 6}" class="muted">No data in this period</td></tr>`;
+    if (!pts.length) return `<tr data-k="${m.key}"><td>${m.label}${infoIcon(m.key, m.label)}</td><td colspan="${range === 'all' ? 4 : 6}" class="muted">No data in this period</td></tr>`;
     const avg = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     const lo = pts.reduce((a, p) => (p[1] < a[1] ? p : a)), hi = pts.reduce((a, p) => (p[1] > a[1] ? p : a));
     const pv = prev[m.key]?.length ? prev[m.key].reduce((a, p) => a + p[1], 0) / prev[m.key].length : null;
     const d = delta({ ...m, agg: m.agg === 'sum' ? 'sum' : 'avg' }, avg, pv);
     const u = m.unit ? ` ${m.unit}` : '';
     const cellAt = p => `${fmtNum(p[1], m.decimals)}${u}<span class="sub">${fmtDay(p[0], { month: 'short', day: 'numeric' })}</span>`;
-    return `<tr data-k="${m.key}"><td>${m.label}</td><td><b>${fmtNum(avg, m.decimals)}</b>${u}</td><td>${cellAt(lo)}</td><td>${cellAt(hi)}</td>
+    return `<tr data-k="${m.key}"><td>${m.label}${infoIcon(m.key, m.label)}</td><td><b>${fmtNum(avg, m.decimals)}</b>${u}</td><td>${cellAt(lo)}</td><td>${cellAt(hi)}</td>
       ${range === 'all' ? '' : `<td>${pv == null ? '—' : fmtNum(pv, m.decimals) + u}</td><td>${d ? d.html : '—'}</td>`}<td>${pts.length} / ${b.days}</td></tr>`;
   }).join('');
   const t = $('#cat-table');
@@ -425,6 +425,232 @@ async function renderIgnoredNights() {
   }
 }
 
+// ---------- ⓘ metric explanations ----------
+// infoIcon(key) renders a small "i"; hovering (or focusing) it shows what the metric is and how to read it.
+const infoIcon = (key, label = '') => (meta?.info?.[key] ? `<span class="info" data-info="${key}" data-label="${esc(label)}" role="img" aria-label="About ${esc(label || key)}">i</span>` : '');
+
+document.addEventListener('mouseover', e => {
+  const i = e.target.closest?.('.info');
+  if (!i) return;
+  const [what, read] = meta.info[i.dataset.info] || [];
+  const r = i.getBoundingClientRect();
+  tooltip.classList.add('wide');
+  showTip(r.left + r.width / 2, r.top, `${i.dataset.label ? `<div class="tt-date">${i.dataset.label}</div>` : ''}<div>${esc(what)}</div>${read ? `<div class="info-read">${esc(read)}</div>` : ''}`);
+});
+document.addEventListener('mouseout', e => {
+  if (!e.target.closest?.('.info')) return;
+  hideTip();
+  tooltip.classList.remove('wide');
+});
+// The icon sits inside clickable cards and labels; hovering it shouldn't also open or toggle them
+document.addEventListener('click', e => { if (e.target.closest?.('.info')) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+// ---------- readiness ----------
+const levelColor = score => (score >= 80 ? 'var(--good)' : score >= 60 ? 'var(--c-strength)' : score >= 45 ? 'var(--c-nutrition)' : 'var(--bad)');
+
+async function renderReadiness() {
+  const today = new Date().toLocaleDateString('sv');
+  const days = await api(`/api/readiness?from=${addDays(today, -45)}`);
+  const card = $('#readiness-card');
+  card.hidden = !days.length;
+  if (!days.length) return;
+  const r = days[days.length - 1];
+  const color = levelColor(r.score);
+  card.style.setProperty('--rd', color);
+
+  const C = 2 * Math.PI * 46;
+  $('#rd-ring').innerHTML = `
+    <svg viewBox="0 0 112 112" aria-hidden="true">
+      <circle cx="56" cy="56" r="46" fill="none" stroke="var(--surface-2)" stroke-width="10"/>
+      <circle cx="56" cy="56" r="46" fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(C * r.score) / 100} ${C}"/>
+    </svg>
+    <div class="num"><div><b>${r.score}</b><span>of 100</span></div></div>`;
+  const age = daysAgo(r.date);
+  $('#rd-when').innerHTML = (age <= 0 ? 'Readiness today' : `Readiness · ${fmtDay(r.date, { weekday: 'short', month: 'short', day: 'numeric' })}${age > 1 ? ` (${age} days ago, import newer data to update)` : ''}`) + infoIcon('readiness', 'Readiness');
+  $('#rd-level').textContent = r.level;
+  $('#rd-advice').textContent = r.advice;
+  $('#rd-yesterday').textContent = r.yesterday ? `Day before: ${r.yesterday.what} · ${r.yesterday.minutes} min` : 'Day before: rest day';
+
+  const PART_ORDER = [['hrv', 'HRV', 0, 'hrv'], ['rhr', 'Resting HR', 0, 'resting_hr'], ['sleep', 'Sleep', 1, 'sleep_total']];
+  $('#rd-parts').innerHTML = PART_ORDER.map(([k, label, dec, metric]) => {
+    const p = r.parts[k];
+    if (!p) return `<div class="rd-part"><div class="top"><span>${label}${infoIcon(metric, label)}</span><span class="muted">no data</span></div><div class="sub">Not counted today</div></div>`;
+    const diff = p.value - p.baseline;
+    const sign = diff > 0 ? '+' : diff < 0 ? '−' : '';
+    const f = Math.max(-1, Math.min(1, p.z / 2.5));
+    const bar = `left:${f < 0 ? 50 + f * 50 : 50}%;width:${Math.abs(f) * 50}%;background:${p.z >= 0 ? 'var(--good)' : 'var(--bad)'}`;
+    return `<div class="rd-part">
+      <div class="top"><span>${label}${infoIcon(metric, label)}</span><b>${fmtNum(p.value, dec)} ${p.unit}</b></div>
+      <div class="track"><i style="${bar}"></i></div>
+      <div class="sub">usual ${fmtNum(p.baseline, dec)} ${p.unit} · ${sign}${fmtNum(Math.abs(diff), dec || 1)} ${p.unit} · ${p.z >= 0.3 ? 'helping' : p.z <= -0.3 ? 'holding you back' : 'normal'}</div>
+    </div>`;
+  }).join('');
+
+  // Last 30 scored days as small bars, coloured by level
+  const recent = days.slice(-30);
+  const box = $('#rd-bars');
+  box.innerHTML = '';
+  const W = box.clientWidth, H = box.clientHeight;
+  if (W < 100) return;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Readiness over the last 30 scored days' });
+  const bw = W / 30;
+  recent.forEach((d, i) => {
+    const h = Math.max(3, (d.score / 100) * (H - 4));
+    const x = i * bw + 1.5, y = H - h;
+    const bar = svg('path', { d: roundedBar(x, y, Math.max(2, bw - 3), h, 3), fill: levelColor(d.score), opacity: d === r ? 1 : 0.7 });
+    const hit = svg('rect', { x: i * bw, y: 0, width: bw, height: H, fill: 'transparent' });
+    hit.addEventListener('mouseenter', () => {
+      const rr = root.getBoundingClientRect();
+      showTip(rr.left + (x + bw / 2) * (rr.width / W), rr.top + y * (rr.height / H), `<div class="tt-date">${fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' })}</div><b>${d.score}</b> · ${d.level}`);
+    });
+    hit.addEventListener('mouseleave', hideTip);
+    root.append(bar, hit);
+  });
+  box.append(root);
+}
+
+// ---------- insights ----------
+let insightsCache = null;
+const loadInsights = async (fresh = false) => (insightsCache = !fresh && insightsCache ? insightsCache : await api('/api/insights'));
+
+function insightCard(i) {
+  const CONF = { solid: 'Solid', moderate: 'Moderate', early: 'Early signal' };
+  const n = i.groups && i.n.every(x => x != null) ? `${i.n[0]} ${i.groups[0]} vs ${i.n[1]} ${i.groups[1]}` : '';
+  const c = el('article', { className: `insight${i.good === true ? ' good' : i.good === false ? ' bad' : ''}` }, `
+    <div class="top"><span class="eyebrow" style="margin:0">${esc(i.category)}</span><span class="conf ${i.confidence}" title="How much data backs this">${CONF[i.confidence]}</span></div>
+    <h4>${esc(i.title)}</h4>
+    <p>${esc(i.text)}</p>
+    ${n ? `<div class="foot">Based on ${esc(n)}</div>` : ''}`);
+  return c;
+}
+
+async function renderHomeInsights() {
+  const list = await loadInsights();
+  $('#home-insights-card').hidden = !list.length;
+  const box = $('#home-insights');
+  box.innerHTML = '';
+  for (const i of list.slice(0, 3)) box.append(insightCard(i));
+}
+
+async function renderInsights() {
+  const list = await loadInsights(true);
+  const box = $('#insight-list');
+  box.innerHTML = '';
+  if (!list.length) box.innerHTML = '<div class="empty-note">Not enough data for any patterns yet. They appear as more nights, workouts and readings come in.</div>';
+  for (const i of list) box.append(insightCard(i));
+}
+
+// ---------- consistency calendar ----------
+let allWorkouts = null, consYear = null;
+const consTarget = () => Number(store.get('consTarget', '3'));
+
+async function renderConsistency() {
+  allWorkouts ||= await api('/api/workouts');
+  const byDate = new Map();
+  for (const w of allWorkouts) (byDate.get(w.date) || byDate.set(w.date, []).get(w.date)).push(w);
+  const today = new Date().toLocaleDateString('sv');
+  const years = [...new Set(allWorkouts.map(w => +w.date.slice(0, 4)))].sort();
+  if (!years.length) { $('#consistency-card').hidden = true; return; }
+  consYear ??= Math.max(...years);
+  const target = consTarget();
+  $('#cons-target').value = String(target);
+  $('#cons-year').textContent = consYear;
+  $('#cons-prev').disabled = consYear <= years[0];
+  $('#cons-next').disabled = consYear >= Number(today.slice(0, 4));
+
+  // Weekly counts over all history, for streaks
+  const weekCount = new Map();
+  for (const w of allWorkouts) { const k = weekStart(w.date); weekCount.set(k, (weekCount.get(k) || 0) + 1); }
+  const thisWeek = weekStart(today);
+  let current = 0;
+  for (let wk = thisWeek; ; wk = addDays(wk, -7)) {
+    const met = (weekCount.get(wk) || 0) >= target;
+    if (met) current++;
+    else if (wk !== thisWeek) break; // the running week can still be completed
+    if (wk < weekStart(allWorkouts[allWorkouts.length - 1]?.date || today)) break;
+  }
+  let longest = 0, run = 0;
+  const firstWeek = weekStart([...weekCount.keys()].sort()[0]);
+  for (let wk = firstWeek; wk <= thisWeek; wk = addDays(wk, 7)) {
+    if ((weekCount.get(wk) || 0) >= target) { run++; longest = Math.max(longest, run); } else if (wk !== thisWeek) run = 0;
+  }
+
+  const yFrom = `${consYear}-01-01`, yTo = `${consYear}-12-31`;
+  const yearWs = allWorkouts.filter(w => w.date >= yFrom && w.date <= yTo);
+  const activeDays = new Set(yearWs.map(w => w.date)).size;
+  const end = today < yTo ? today : yTo;
+  const weeks = [];
+  for (let wk = weekStart(yFrom); wk <= end; wk = addDays(wk, 7)) weeks.push(wk);
+  const metWeeks = weeks.filter(wk => (weekCount.get(wk) || 0) >= target).length;
+  const elapsed = Math.max(1, weeks.length - (weeks.at(-1) === thisWeek && (weekCount.get(thisWeek) || 0) < target ? 1 : 0));
+  const tile = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+  $('#cons-stats').innerHTML = [
+    tile('Current streak', `${current}<small>wk</small>`, `weeks with ${target}+ workouts`),
+    tile('Longest streak', `${longest}<small>wk</small>`, 'all time'),
+    tile(`Goal weeks ${consYear}`, `${metWeeks}<small>/ ${elapsed}</small>`),
+    tile(`Active days ${consYear}`, activeDays),
+    tile('Per week', fmtNum(yearWs.length / Math.max(1, weeks.length), 1), `${yearWs.length} workouts`),
+  ].join('');
+
+  // Heatmap: one column per week (Monday first), one square per day, shade = training minutes
+  const allWeeks = [];
+  for (let wk = weekStart(yFrom); wk <= yTo; wk = addDays(wk, 7)) allWeeks.push(wk);
+  // Squares grow to fill the card (10–18 px), and scroll sideways on narrow screens
+  const gap = 3, left = 28, top = 18;
+  const avail = $('#cons-heatmap').parentElement.clientWidth || 700;
+  const cell = Math.max(10, Math.min(18, Math.floor((avail - left) / allWeeks.length) - gap));
+  const Wfull = left + allWeeks.length * (cell + gap);
+  const H = top + 7 * (cell + gap);
+  const root = svg('svg', { width: Wfull, height: H, viewBox: `0 0 ${Wfull} ${H}`, role: 'img', 'aria-label': `Training days in ${consYear}` });
+  ['Mon', '', 'Wed', '', 'Fri', '', ''].forEach((t, i) => {
+    if (!t) return;
+    const tx = svg('text', { class: 'hm-lbl', x: 0, y: top + i * (cell + gap) + cell - 2 });
+    tx.textContent = t;
+    root.append(tx);
+  });
+  const shade = min => (min <= 0 ? 0 : min < 30 ? 1 : min < 60 ? 2 : min < 90 ? 3 : 4);
+  let lastMonth = -1;
+  allWeeks.forEach((wk, c) => {
+    for (let r = 0; r < 7; r++) {
+      const d = addDays(wk, r);
+      if (d < yFrom || d > yTo) continue;
+      const m = +d.slice(5, 7);
+      if (r === 0 || d.endsWith('-01')) {
+        if (m !== lastMonth && (d.slice(8) <= '07' || c === 0)) {
+          lastMonth = m;
+          const tx = svg('text', { class: 'hm-lbl', x: left + c * (cell + gap), y: 11 });
+          tx.textContent = new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short' });
+          root.append(tx);
+        }
+      }
+      const ws = byDate.get(d) || [];
+      const min = ws.reduce((a, w) => a + (w.duration_min || 0), 0);
+      const lvl = shade(min);
+      const future = d > today;
+      const rect = svg('rect', {
+        class: 'day' + (ws.length ? ' has' : ''), x: left + c * (cell + gap), y: top + r * (cell + gap), width: cell, height: cell, rx: 3,
+        fill: lvl ? 'var(--c-strength)' : 'var(--surface-2)', 'fill-opacity': lvl ? [0, 0.3, 0.55, 0.8, 1][lvl] : future ? 0.4 : 1,
+      });
+      rect.addEventListener('mouseenter', () => {
+        const rr = rect.getBoundingClientRect();
+        const list = ws.map(w => `<div class="tt-row"><span>${esc(w.title || w.type)}</span><b>${Math.round(w.duration_min || 0)} min</b></div>`).join('');
+        showTip(rr.left + rr.width / 2, rr.top, `<div class="tt-date">${fmtDay(d, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div>${list || (future ? 'Upcoming' : 'Rest day')}`);
+      });
+      rect.addEventListener('mouseleave', hideTip);
+      if (ws.length) rect.addEventListener('click', () => { hideTip(); openWorkout(ws[0].id); });
+      root.append(rect);
+    }
+  });
+  const hm = $('#cons-heatmap');
+  hm.innerHTML = '';
+  hm.append(root);
+  const sq = o => `<i class="sq" style="background:${o ? 'var(--c-strength)' : 'var(--surface-2)'};opacity:${o || 1}"></i>`;
+  $('#cons-legend').innerHTML = `<span>Rest</span><span class="scale">${sq(0)}${sq(0.3)}${sq(0.55)}${sq(0.8)}${sq(1)}</span><span>90+ min</span><span class="muted" style="margin-left:auto">Click a day to open its workout</span>`;
+}
+$('#cons-target').addEventListener('change', e => { store.set('consTarget', e.target.value); renderConsistency(); });
+$('#cons-prev').addEventListener('click', () => { consYear--; renderConsistency(); });
+$('#cons-next').addEventListener('click', () => { consYear++; renderConsistency(); });
+
 // ---------- overview ----------
 const HIGHLIGHTS = ['steps', 'active_energy', 'exercise_min', 'sleep_total', 'resting_hr', 'hrv', 'vo2max', 'calories_in'];
 
@@ -461,7 +687,7 @@ function renderHome() {
     for (const k of ['weight', 'body_fat', 'lean_mass'].filter(k => profile.series[k]?.length)) {
       const m = profile.P[k], pts = profile.series[k];
       const [date, v] = pts[pts.length - 1];
-      const tile = el('a', { className: 'measure', href: '/profile' }, `<span class="label">${m.label}</span><span class="value">${fmtNum(v, m.decimals)}<span class="unit">${m.unit}</span></span><span class="meta"><span>${agoText(date)}</span></span>`);
+      const tile = el('a', { className: 'measure', href: '/profile' }, `<span class="label">${m.label}${infoIcon(k, m.label)}</span><span class="value">${fmtNum(v, m.decimals)}<span class="unit">${m.unit}</span></span><span class="meta"><span>${agoText(date)}</span></span>`);
       tile.dataset.link = '';
       tile.style.textDecoration = 'none';
       hb.append(tile);
@@ -634,19 +860,47 @@ async function openWorkout(id) {
     workSets = work.length;
     volume = work.reduce((a, x) => a + (x.weight_kg || 0) * (x.reps || 0), 0);
   }
+  const d = w.details || {};
+  const cycling = /cycl|bik/i.test(w.type);
+  const paced = !cycling && w.distance_km > 0.2 && w.duration_min;
+  $('#wd-conditions').innerHTML = [
+    d.temp_c != null ? `<span class="cond">🌡 ${fmtNum(d.temp_c)}°</span>` : '',
+    d.humidity_pct != null ? `<span class="cond">💧 ${fmtNum(d.humidity_pct)}% humidity</span>` : '',
+    d.indoor != null ? `<span class="cond">${d.indoor ? 'Indoor' : 'Outdoor'}</span>` : '',
+  ].join('');
+  const effortLabel = e => (e <= 3 ? 'Easy' : e <= 6 ? 'Moderate' : e <= 8 ? 'Hard' : 'All out');
   $('#wd-stats').innerHTML = [
-    statBox('Duration', w.duration_min ? Math.round(w.duration_min) : null, 'min'),
+    statBox('Workout time', w.duration_min ? fmtClock(w.duration_min * 60) : null),
+    statBox('Distance', w.distance_km ? fmtNum(w.distance_km, 2) : null, 'km'),
     statBox('Active energy', w.energy_kcal ? Math.round(w.energy_kcal) : null, 'kcal'),
-    statBox('Distance', w.distance_km ? w.distance_km.toFixed(2) : null, 'km'),
+    statBox('Total energy', w.energy_kcal && d.basal_kcal ? Math.round(w.energy_kcal + d.basal_kcal) : null, 'kcal'),
+    statBox('Elevation gain', d.elevation_m ? fmtNum(d.elevation_m) : null, 'm'),
+    paced ? statBox('Avg pace', fmtPace((w.duration_min * 60) / w.distance_km), '/km') : '',
+    cycling && w.distance_km ? statBox('Avg speed', fmtNum(w.distance_km / (w.duration_min / 60), 1), 'km/h') : '',
     statBox('Avg heart rate', w.avg_hr ? Math.round(w.avg_hr) : null, 'bpm'),
     statBox('Max heart rate', w.max_hr ? Math.round(w.max_hr) : null, 'bpm'),
+    d.effort != null ? `<div class="stat"><div class="k">Effort${d.effort_estimated ? ' (est.)' : ''}</div><div class="v">${fmtNum(d.effort)}<small>/10</small></div><div class="s">${effortLabel(d.effort)}</div></div>` : '',
+    d.steps ? statBox('Steps', fmtNum(d.steps)) : '',
     s ? statBox('Exercises', s.exercises.length) : '',
     s ? statBox('Working sets', workSets) : '',
     s && volume ? statBox('Volume', fmtNum(volume), 'kg') : '',
   ].join('');
 
-  const hasHr = w.hr_series?.length > 2;
+  // Heart-rate zones
+  const zones = (d.hr_zones || []).filter(z => z.minutes != null);
+  $('#wd-zones-wrap').hidden = !zones.some(z => z.minutes > 0);
+  if (zones.length) {
+    const total = zones.reduce((a, z) => a + z.minutes, 0) || 1;
+    $('#wd-zone-bar').innerHTML = zones.map((z, i) => `<span style="flex:${z.minutes / total};background:${ZONE_COLORS[i]}" title="Zone ${i + 1}: ${fmtClock(z.minutes * 60)}"></span>`).join('');
+    $('#wd-zone-list').innerHTML = zones.map((z, i) => `<div><i style="background:${ZONE_COLORS[i]}"></i>Zone ${i + 1} · ${z.min == null ? `<${z.max}` : z.max == null ? `${z.min}+` : `${z.min}–${z.max}`} bpm<b>${fmtClock(z.minutes * 60)}</b></div>`).join('');
+  }
+
+  // Series for the multi-metric chart, from the heart-rate trace and the GPS route
+  workoutSeries = buildWorkoutSeries(w, cycling);
+  const hasHr = workoutSeries.length > 0;
   $('#wd-hr-wrap').hidden = !hasHr;
+  if (!workoutSeries.some(x => wdSelected.has(x.key))) wdSelected = new Set(workoutSeries.slice(0, 3).map(x => x.key));
+  renderSeriesChips();
 
   const box = $('#wd-strength');
   if (s) {
@@ -683,58 +937,254 @@ async function openWorkout(id) {
   } else box.innerHTML = '';
 
   if (!dlg.open) dlg.showModal();
-  if (hasHr) drawHr($('#wd-hr'), w.hr_series, w.avg_hr);
+  if (hasHr) drawLanes();
+  drawRouteMap(w.route || []);
 }
 
-function drawHr(container, pts, avg) {
-  container.innerHTML = '';
-  const W = container.clientWidth, H = container.clientHeight;
-  if (W < 100) return;
-  const pad = { l: 36, r: 8, t: 8, b: 22 };
-  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Heart rate during workout' });
-  container.append(root);
-  const tMax = pts[pts.length - 1][0] || 1;
-  const vs = pts.map(p => p[1]);
-  const ticks = niceTicks(Math.min(...vs) - 5, Math.max(...vs) + 5, 3);
-  const y0 = ticks[0], y1 = ticks[ticks.length - 1];
-  const X = t => pad.l + (t / tMax) * iw;
-  const Y = v => pad.t + ih - ((v - y0) / (y1 - y0)) * ih;
-  const axis = svg('g', { class: 'axis' });
-  for (const t of ticks) {
-    axis.append(svg('line', { class: 'gridline', x1: pad.l, x2: W - pad.r, y1: Y(t), y2: Y(t) }));
-    const tx = svg('text', { x: pad.l - 8, y: Y(t) + 4, 'text-anchor': 'end' });
-    tx.textContent = t;
-    axis.append(tx);
-  }
-  const mins = tMax / 60, stepMin = [5, 10, 15, 30, 60].find(s => mins / s <= 7) || 60;
-  for (let m = 0; m <= mins; m += stepMin) {
-    const tx = svg('text', { x: X(m * 60), y: H - 5, 'text-anchor': 'middle' });
-    tx.textContent = `${m}′`;
-    axis.append(tx);
-  }
-  root.append(axis);
-  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
-  root.append(svg('path', { d: `${d}L${X(tMax)},${pad.t + ih}L${X(0)},${pad.t + ih}Z`, fill: 'var(--c-heart)', opacity: 0.08 }));
-  root.append(svg('path', { d, fill: 'none', stroke: 'var(--c-heart)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
-  if (avg) root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: Y(avg), y2: Y(avg), stroke: 'var(--text-3)', 'stroke-dasharray': '4 3', 'stroke-width': 1 }));
-  $('#wd-hr-note').textContent = avg ? `dashed line = average ${Math.round(avg)} bpm` : '';
+// ---------- workout map & multi-metric chart ----------
+const ZONE_COLORS = ['#3987e5', '#1baf7a', '#eda100', '#eb6834', '#e34948'];
+const fmtClock = s => {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
+};
+const fmtPace = secPerKm => (secPerKm > 0 && Number.isFinite(secPerKm) ? `${Math.floor(secPerKm / 60)}'${String(Math.round(secPerKm % 60)).padStart(2, '0')}"` : '—');
 
-  const cross = svg('line', { class: 'crosshair', y1: pad.t, y2: pad.t + ih, visibility: 'hidden' });
-  const dot = svg('circle', { r: 5, fill: 'var(--c-heart)', stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' });
-  const hit = svg('rect', { x: pad.l, y: pad.t, width: iw, height: ih, fill: 'transparent' });
-  root.append(cross, dot, hit);
+let workoutSeries = [], wdSelected = new Set(), wdMap = null, wdMarker = null, wdRoute = [];
+
+// Rolling mean over a time window (seconds), skipping nulls
+function smooth(pts, window) {
+  const out = [];
+  let j = 0, sum = 0, n = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i][1] != null) { sum += pts[i][1]; n++; }
+    while (pts[j][0] < pts[i][0] - window) { if (pts[j][1] != null) { sum -= pts[j][1]; n--; } j++; }
+    out.push([pts[i][0], n ? sum / n : null]);
+  }
+  return out;
+}
+
+function buildWorkoutSeries(w, cycling) {
+  const out = [];
+  // `summary` is the workout's own figure (e.g. pace = time ÷ distance), not an average of the plotted points
+  const secs = (w.duration_min || 0) * 60;
+  if (w.hr_series?.length > 2) out.push({ key: 'hr', label: 'Heart rate', unit: 'bpm', color: 'var(--c-heart)', decimals: 0, pts: w.hr_series, summary: w.avg_hr ? `avg ${Math.round(w.avg_hr)} bpm` : null });
+  const r = w.route || [];
+  wdRoute = r;
+  if (r.length > 10) {
+    const speed = smooth(r.map(p => [p[0], p[4]]), 20);
+    if (cycling) out.push({ key: 'speed', label: 'Speed', unit: 'km/h', color: 'var(--c-strength)', decimals: 1, pts: speed.map(([t, v]) => [t, v == null ? null : v * 3.6]), summary: w.distance_km && secs ? `avg ${fmtNum(w.distance_km / (secs / 3600), 1)} km/h` : null });
+    else out.push({
+      key: 'pace', label: 'Pace', unit: '/km', color: 'var(--c-strength)', invert: true, format: fmtPace,
+      // Standing still has no meaningful pace; leave a gap instead of a spike
+      pts: speed.map(([t, v]) => [t, v != null && v > 0.5 ? 1000 / v : null]),
+      summary: w.distance_km && secs ? `avg ${fmtPace(secs / w.distance_km)} /km` : null,
+    });
+    if (r.some(p => p[3] != null)) out.push({ key: 'ele', label: 'Elevation', unit: 'm', color: 'var(--c-body)', decimals: 0, pts: smooth(r.map(p => [p[0], p[3]]), 8), summary: w.details?.elevation_m ? `+${w.details.elevation_m} m gained` : null });
+  }
+  return out;
+}
+
+function renderSeriesChips() {
+  const box = $('#wd-series');
+  box.innerHTML = '';
+  if (workoutSeries.length < 2) return;
+  for (const s of workoutSeries) {
+    const on = wdSelected.has(s.key);
+    const c = el('button', { className: 'chip' + (on ? ' on' : ''), type: 'button' }, `<i style="background:${s.color}"></i>${s.label}`);
+    c.setAttribute('aria-pressed', on);
+    c.addEventListener('click', () => {
+      if (on && wdSelected.size === 1) return; // keep at least one
+      on ? wdSelected.delete(s.key) : wdSelected.add(s.key);
+      renderSeriesChips();
+      drawLanes();
+    });
+    box.append(c);
+  }
+}
+
+// One lane per metric, stacked over a shared time axis with a single crosshair.
+// Separate lanes keep each metric on its own honest scale instead of two y-axes on one plot.
+function drawLanes() {
+  const container = $('#wd-lanes');
+  container.innerHTML = '';
+  const lanes = workoutSeries.filter(s => wdSelected.has(s.key));
+  const W = container.clientWidth;
+  if (W < 100 || !lanes.length) return;
+  const laneH = lanes.length === 1 ? 170 : 96, gap = 18, top = 4, axisH = 22;
+  const H = top + lanes.length * laneH + (lanes.length - 1) * gap + axisH;
+  const pad = { l: 46, r: 10 };
+  const iw = W - pad.l - pad.r;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': lanes.map(l => l.label).join(', ') + ' during the workout' });
+  container.append(root);
+  const tMax = Math.max(...lanes.map(l => l.pts[l.pts.length - 1][0])) || 1;
+  const X = t => pad.l + (t / tMax) * iw;
+
+  const geo = lanes.map((l, i) => {
+    const y0 = top + i * (laneH + gap) + 16, y1 = top + i * (laneH + gap) + laneH;
+    const vals = l.pts.map(p => p[1]).filter(v => v != null && Number.isFinite(v));
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (l.key === 'pace') { // clip GPS spikes so the walk itself fills the lane
+      const s = [...vals].sort((a, b) => a - b);
+      lo = s[Math.floor(s.length * 0.02)]; hi = s[Math.floor(s.length * 0.98)];
+    }
+    const padv = (hi - lo) * 0.12 || 1;
+    lo -= padv; hi += padv;
+    const Y = v => {
+      const f = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+      return l.invert ? y0 + f * (y1 - y0) : y1 - f * (y1 - y0);
+    };
+    const show = v => (l.format ? l.format(v) : fmtNum(v, l.decimals));
+    // label, min/max guides
+    const lab = svg('text', { class: 'lane-label', x: pad.l, y: y0 - 5 });
+    lab.textContent = `${l.label}`;
+    const avg = vals.reduce((a, v) => a + v, 0) / vals.length;
+    const sub = svg('text', { class: 'lane-sub', x: W - pad.r, y: y0 - 5, 'text-anchor': 'end' });
+    sub.textContent = l.summary ?? `avg ${show(avg)} ${l.unit}`;
+    root.append(lab, sub);
+    for (const v of [lo + padv, hi - padv]) {
+      root.append(svg('line', { class: 'gridline', x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v) }));
+      const tx = svg('text', { x: pad.l - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'lane-sub' });
+      tx.textContent = show(v);
+      root.append(tx);
+    }
+    // line with gaps where data is missing
+    let d = '', pen = false;
+    for (const [t, v] of l.pts) {
+      if (v == null || !Number.isFinite(v)) { pen = false; continue; }
+      d += `${pen ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`;
+      pen = true;
+    }
+    root.append(svg('path', { d, fill: 'none', stroke: l.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    const dot = svg('circle', { r: 4.5, fill: l.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' });
+    root.append(dot);
+    return { l, Y, show, dot };
+  });
+
+  // time axis
+  const mins = tMax / 60, step = [1, 2, 5, 10, 15, 30, 60].find(s => mins / s <= 8) || 60;
+  for (let m = 0; m <= mins + 1e-9; m += step) {
+    const tx = svg('text', { x: X(m * 60), y: H - 6, 'text-anchor': 'middle', class: 'lane-sub' });
+    tx.textContent = `${m}′`;
+    root.append(tx);
+  }
+
+  const cross = svg('line', { class: 'crosshair', y1: top, y2: H - axisH, visibility: 'hidden' });
+  const hit = svg('rect', { x: pad.l, y: top, width: iw, height: H - axisH - top, fill: 'transparent' });
+  root.append(cross, hit);
+  const nearest = (pts, t) => {
+    let lo = 0, hi = pts.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid][0] < t) lo = mid + 1; else hi = mid; }
+    const a = pts[Math.max(0, lo - 1)], b = pts[lo];
+    return Math.abs(a[0] - t) < Math.abs(b[0] - t) ? a : b;
+  };
   hit.addEventListener('mousemove', e => {
     const r = root.getBoundingClientRect();
-    const t = ((e.clientX - r.left) * (W / r.width) - pad.l) / iw * tMax;
-    let best = pts[0];
-    for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
-    cross.setAttribute('x1', X(best[0])); cross.setAttribute('x2', X(best[0])); cross.setAttribute('visibility', 'visible');
-    dot.setAttribute('cx', X(best[0])); dot.setAttribute('cy', Y(best[1])); dot.setAttribute('visibility', 'visible');
-    const mm = Math.floor(best[0] / 60), ss = String(best[0] % 60).padStart(2, '0');
-    showTip(r.left + X(best[0]) * (r.width / W), r.top + Y(best[1]) * (r.height / H), `<div class="tt-date">${mm}:${ss} in</div><b>${Math.round(best[1])} bpm</b>`);
+    const t = Math.max(0, Math.min(tMax, (((e.clientX - r.left) * (W / r.width)) - pad.l) / iw * tMax));
+    cross.setAttribute('x1', X(t)); cross.setAttribute('x2', X(t)); cross.setAttribute('visibility', 'visible');
+    const rows = geo.map(g => {
+      const p = nearest(g.l.pts, t);
+      if (p[1] == null || Math.abs(p[0] - t) > 60) { g.dot.setAttribute('visibility', 'hidden'); return `<div class="tt-row"><span>${g.l.label}</span><b>—</b></div>`; }
+      g.dot.setAttribute('cx', X(p[0])); g.dot.setAttribute('cy', g.Y(p[1])); g.dot.setAttribute('visibility', 'visible');
+      return `<div class="tt-row"><span>${g.l.label}</span><b>${g.show(p[1])} ${g.l.unit}</b></div>`;
+    });
+    showTip(r.left + X(t) * (r.width / W), r.top + top * (r.height / H), `<div class="tt-date">${fmtClock(t)} in</div>${rows.join('')}`);
+    moveMapMarker(t);
   });
-  hit.addEventListener('mouseleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); });
+  hit.addEventListener('mouseleave', () => {
+    hideTip();
+    cross.setAttribute('visibility', 'hidden');
+    geo.forEach(g => g.dot.setAttribute('visibility', 'hidden'));
+    moveMapMarker(null);
+  });
+}
+
+// Route colour: red (slower) → amber → green (faster), relative to this workout's own speeds
+function speedColor(f) {
+  const stops = [[227, 73, 72], [237, 161, 0], [27, 175, 122]];
+  const x = Math.max(0, Math.min(1, f)) * 2, i = Math.min(1, Math.floor(x)), k = x - i;
+  const c = stops[i].map((v, j) => Math.round(v + (stops[i + 1][j] - v) * k));
+  return `rgb(${c.join(',')})`;
+}
+
+let leafletLoading = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  // The map is only built once both the script and its stylesheet have loaded
+  const load = (tag, attrs) => new Promise((resolve, reject) => {
+    const n = el(tag, attrs);
+    n.onload = resolve;
+    n.onerror = () => reject(new Error('offline'));
+    document.head.append(n);
+  });
+  leafletLoading ||= Promise.all([
+    load('link', { rel: 'stylesheet', href: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css' }),
+    load('script', { src: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js' }),
+  ]).catch(e => { leafletLoading = null; throw e; });
+  return leafletLoading;
+}
+
+async function drawRouteMap(route) {
+  const wrap = $('#wd-map-wrap'), box = $('#wd-map');
+  if (wdMap) { wdMap.remove(); wdMap = null; wdMarker = null; }
+  box.innerHTML = '';
+  wrap.hidden = route.length < 2;
+  if (route.length < 2) return;
+  const speeds = smooth(route.map(p => [p[0], p[4]]), 20).map(p => p[1]).filter(v => v != null).sort((a, b) => a - b);
+  const sLo = speeds[Math.floor(speeds.length * 0.05)] ?? 0, sHi = speeds[Math.floor(speeds.length * 0.95)] ?? 1;
+  const sm = smooth(route.map(p => [p[0], p[4]]), 20);
+  const colorAt = i => speedColor(((sm[i][1] ?? sLo) - sLo) / ((sHi - sLo) || 1));
+  $('#wd-map-legend').innerHTML = '<span>Slower</span><i></i><span>Faster</span>';
+
+  try {
+    await loadLeaflet();
+  } catch {
+    return drawRouteSvg(box, route, colorAt); // no internet: plain route without map tiles
+  }
+  if (!$('#workout-dialog').open) return; // closed while the map library loaded
+  wdMap = L.map(box, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+  wdMap.attributionControl.setPrefix(false);
+  // Standard OpenStreetMap tiles (no key needed); darkened with a CSS filter in dark mode
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(wdMap);
+  const ll = route.map(p => [p[1], p[2]]);
+  for (let i = 1; i < ll.length; i++) L.polyline([ll[i - 1], ll[i]], { color: colorAt(i), weight: 5, opacity: 0.95, lineCap: 'round' }).addTo(wdMap);
+  const dotStyle = fill => ({ radius: 7, color: '#fff', weight: 2.5, fillColor: fill, fillOpacity: 1 });
+  L.circleMarker(ll[0], dotStyle('#1baf7a')).addTo(wdMap).bindTooltip('Start');
+  L.circleMarker(ll[ll.length - 1], dotStyle('#e34948')).addTo(wdMap).bindTooltip('End');
+  wdMarker = L.circleMarker(ll[0], { radius: 6, color: '#fff', weight: 3, fillColor: '#0b0b0b', fillOpacity: 0, opacity: 0, interactive: false }).addTo(wdMap);
+  // Measure once the dialog has laid out, then zoom to the route
+  const fit = () => { wdMap?.invalidateSize(); wdMap?.fitBounds(L.latLngBounds(ll), { padding: [28, 28], maxZoom: 17 }); };
+  fit();
+  requestAnimationFrame(() => requestAnimationFrame(fit));
+}
+
+function drawRouteSvg(box, route, colorAt) {
+  const W = box.clientWidth || 600, H = box.clientHeight || 300, P = 20;
+  const lats = route.map(p => p[1]), lons = route.map(p => p[2]);
+  const midLat = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const kx = Math.cos((midLat * Math.PI) / 180);
+  const x0 = Math.min(...lons) * kx, x1 = Math.max(...lons) * kx, y0 = Math.min(...lats), y1 = Math.max(...lats);
+  const s = Math.min((W - 2 * P) / ((x1 - x0) || 1e-9), (H - 2 * P) / ((y1 - y0) || 1e-9));
+  const X = lon => P + (lon * kx - x0) * s + (W - 2 * P - (x1 - x0) * s) / 2;
+  const Y = lat => H - P - (lat - y0) * s - (H - 2 * P - (y1 - y0) * s) / 2;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Workout route' });
+  for (let i = 1; i < route.length; i++) root.append(svg('line', { x1: X(route[i - 1][2]), y1: Y(route[i - 1][1]), x2: X(route[i][2]), y2: Y(route[i][1]), stroke: colorAt(i), 'stroke-width': 4, 'stroke-linecap': 'round' }));
+  root.append(svg('circle', { cx: X(route[0][2]), cy: Y(route[0][1]), r: 6, fill: '#1baf7a', stroke: '#fff', 'stroke-width': 2 }));
+  root.append(svg('circle', { cx: X(route.at(-1)[2]), cy: Y(route.at(-1)[1]), r: 6, fill: '#e34948', stroke: '#fff', 'stroke-width': 2 }));
+  box.append(root);
+  $('#wd-map-legend').innerHTML += '<span style="margin-left:auto">Map tiles need an internet connection</span>';
+}
+
+// Chart hover → position on the map
+function moveMapMarker(t) {
+  if (!wdMarker || !wdRoute.length) return;
+  if (t == null) return wdMarker.setStyle({ opacity: 0, fillOpacity: 0 });
+  let best = wdRoute[0];
+  for (const p of wdRoute) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+  wdMarker.setLatLng([best[1], best[2]]).setStyle({ opacity: 1, fillOpacity: 1 });
 }
 
 async function renderJournal() {
@@ -849,7 +1299,7 @@ function renderProfile() {
     const tile = el('label', { className: 'measure' + (m.derived ? ' derived' : '') + (on ? ' active' : '') });
     tile.innerHTML = `
       <input type="checkbox" class="m-check" ${on ? 'checked' : ''} aria-label="Show ${esc(m.label)} chart">
-      <span class="label">${m.label}</span>
+      <span class="label">${m.label}${infoIcon(k, m.label)}</span>
       <span class="value">${fmtNum(v, m.decimals)}<span class="unit">${m.unit}</span></span>
       <span class="meta"><span>${agoText(date)}</span>${d ? `<span title="since ${fmtDay(d.since, { month: 'short', day: 'numeric', year: 'numeric' })}">${d.html}</span>` : ''}</span>
       ${g ? `<span class="goal-mini" title="Goal ${fmtNum(g.target, m.decimals)} ${m.unit}"><span class="track"><i style="width:${g.pct}%"></i></span><span>${g.done ? 'Goal reached' : `${fmtNum(g.left, m.decimals)} ${m.unit} to goal`}</span></span>` : ''}`;
@@ -935,7 +1385,7 @@ function renderProfileCharts() {
     card.dataset.k = k;
     card.innerHTML = `
       <div class="card-head cc-head">
-        <div class="cc-title"><span class="handle" title="Drag to reorder" aria-hidden="true">⠿</span><h3>${esc(m.label)}${m.unit ? ` <span class="muted">(${m.unit})</span>` : ''}</h3><span class="muted small">${pts.length} reading${pts.length === 1 ? '' : 's'}</span></div>
+        <div class="cc-title"><span class="handle" title="Drag to reorder" aria-hidden="true">⠿</span><h3>${esc(m.label)}${m.unit ? ` <span class="muted">(${m.unit})</span>` : ''}${infoIcon(k, m.label)}</h3><span class="muted small">${pts.length} reading${pts.length === 1 ? '' : 's'}</span></div>
         <div class="cc-actions">
           <button class="link-btn" data-act="goal" type="button">${profile.goals[k] ? 'Edit goal' : 'Set goal'}</button>
           ${m.derived ? '' : '<button class="link-btn" data-act="entries" type="button">Entries</button>'}
@@ -1497,6 +1947,7 @@ $('#report-next').addEventListener('click', () => loadReport(report.months[repor
 const HEALTH_PAGES = ['activity', 'heart', 'sleep', 'nutrition', 'mind'];
 const PAGES = {
   home: { path: '/', title: 'Overview', eyebrow: 'Dashboard' },
+  insights: { path: '/insights', title: 'Insights', eyebrow: 'Dashboard' },
   profile: { path: '/profile', title: 'Profile', eyebrow: 'You' },
   journal: { path: '/journal', title: 'Goals & journal', eyebrow: 'You' },
   activity: { path: '/activity', title: 'Activity', eyebrow: 'Health' },
@@ -1559,8 +2010,9 @@ function showPage() {
     renderCards();
     renderCategorySummary();
     if (page === 'sleep') renderIgnoredNights();
-  } else if (page === 'home') renderHome();
-  else if (page === 'workouts') renderWorkoutsPage();
+  } else if (page === 'home') { renderHome(); renderReadiness(); renderHomeInsights(); }
+  else if (page === 'insights') renderInsights();
+  else if (page === 'workouts') { renderWorkoutsPage(); renderConsistency(); }
   else if (page === 'strength' && strength) renderStrength();
   else if (page === 'reports' && report) renderReport();
   else if (page === 'profile' && profile) renderProfileCharts();
@@ -1569,7 +2021,7 @@ function showPage() {
 function renderSidebar() {
   const has = cat => meta.metrics.some(m => m.category === cat);
   const groups = [
-    [null, [{ page: 'home', label: 'Overview', ico: true }]],
+    [null, [{ page: 'home', label: 'Overview', ico: true }, { page: 'insights', label: 'Insights', ico: true }]],
     ['You', [{ page: 'profile', label: 'Profile', color: catColor('body') }, { page: 'journal', label: 'Goals & journal', ico: true }]],
     ['Health', HEALTH_PAGES.filter(has).map(c => ({ page: c, label: PAGES[c].title, color: catColor(c), count: meta.metrics.filter(m => m.category === c).length }))],
     ['Training', [
@@ -1627,6 +2079,7 @@ async function load() {
   $('#empty').hidden = hasData;
   $('#dash').hidden = !hasData;
   if (!hasData) return;
+  allWorkouts = null; insightsCache = null; // recomputed from the fresh data
   renderSidebar();
   await Promise.all([loadProfile(), meta.lastHevy ? loadReport() : null]);
   await loadRange();
@@ -1650,6 +2103,7 @@ addEventListener('resize', () => {
   resizeT = setTimeout(() => {
     if (meta?.range.last) renderFocus();
     if (strength) drawRadar($('#radar'), strength.muscles.cur, strength.muscles.prev);
+    if ($('#workout-dialog').open && workoutSeries.length) { drawLanes(); wdMap?.invalidateSize(); }
   }, 120);
 });
 

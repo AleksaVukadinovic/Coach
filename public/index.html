@@ -56,6 +56,26 @@
 
       <!-- Overview -->
       <div data-pages="home">
+        <section class="card block readiness" id="readiness-card" hidden>
+          <div class="rd-main">
+            <div class="rd-ring" id="rd-ring"></div>
+            <div class="rd-text">
+              <div class="eyebrow" id="rd-when">Readiness</div>
+              <h2 id="rd-level"></h2>
+              <p class="muted" id="rd-advice"></p>
+              <div class="rd-yesterday muted small" id="rd-yesterday"></div>
+            </div>
+            <div class="rd-parts" id="rd-parts"></div>
+          </div>
+          <div class="rd-history">
+            <div class="card-head" style="margin:14px 0 4px"><span class="muted small">Last 30 days</span><span class="muted small">compared with your own 30-day baseline</span></div>
+            <div class="rd-bars" id="rd-bars"></div>
+          </div>
+        </section>
+        <section class="card block" id="home-insights-card" hidden>
+          <div class="card-head"><h3>Insights</h3><a class="see-all" href="/insights" data-link>All insights →</a></div>
+          <div class="insight-grid compact" id="home-insights"></div>
+        </section>
         <section class="card block">
           <div class="card-head"><h3>Highlights</h3><span class="muted small">daily averages vs previous period</span></div>
           <div class="grid" id="home-cards"></div>
@@ -78,6 +98,12 @@
             <ul class="list pr-list" id="home-prs"></ul>
           </section>
         </div>
+      </div>
+
+      <!-- Insights -->
+      <div data-pages="insights">
+        <p class="muted page-intro">Patterns Coach found by comparing groups of your own days, e.g. mornings after short vs long nights. Each one only appears when there's enough data on both sides; the badge shows how much. They're correlations in your history, not proof of cause.</p>
+        <div class="insight-grid" id="insight-list"></div>
       </div>
 
       <!-- Profile -->
@@ -124,6 +150,27 @@
       <!-- Workouts -->
       <div data-pages="workouts">
         <div class="stats block" id="wo-stats"></div>
+        <section class="card block" id="consistency-card">
+          <div class="card-head">
+            <h3>Consistency</h3>
+            <div class="cons-controls">
+              <label class="muted small">Weekly goal
+                <select id="cons-target">
+                  <option value="1">1+ workouts</option><option value="2">2+ workouts</option><option value="3">3+ workouts</option>
+                  <option value="4">4+ workouts</option><option value="5">5+ workouts</option>
+                </select>
+              </label>
+              <div class="month-nav">
+                <button class="icon-btn" id="cons-prev" aria-label="Previous year" type="button">‹</button>
+                <span id="cons-year"></span>
+                <button class="icon-btn" id="cons-next" aria-label="Next year" type="button">›</button>
+              </div>
+            </div>
+          </div>
+          <div class="stats compact cons-stats" id="cons-stats"></div>
+          <div class="heatmap-wrap"><div class="heatmap" id="cons-heatmap"></div></div>
+          <div class="legend cons-legend" id="cons-legend"></div>
+        </section>
         <section class="card block">
           <div class="card-head"><h3>Training time</h3><span class="muted small" id="wo-chart-sub"></span></div>
           <div class="legend" id="wo-legend"></div>
@@ -268,13 +315,26 @@
         <div class="eyebrow" id="wd-type"></div>
         <h3 id="wd-title"></h3>
         <div class="muted small" id="wd-when"></div>
+        <div class="conditions" id="wd-conditions"></div>
       </div>
       <button class="icon-btn" aria-label="Close">✕</button>
     </form>
+    <div class="wd-map-wrap" id="wd-map-wrap" hidden>
+      <div class="wd-map" id="wd-map"></div>
+      <div class="map-legend" id="wd-map-legend"></div>
+    </div>
     <div class="stats" id="wd-stats"></div>
+    <div id="wd-zones-wrap" hidden>
+      <div class="card-head" style="margin:18px 0 8px"><h3>Heart rate zones</h3><span class="muted small">from your Watch</span></div>
+      <div class="zone-bar" id="wd-zone-bar"></div>
+      <div class="zone-list" id="wd-zone-list"></div>
+    </div>
     <div id="wd-hr-wrap">
-      <div class="card-head" style="margin:18px 0 0"><h3>Heart rate</h3><span class="muted small" id="wd-hr-note"></span></div>
-      <div class="chart hr" id="wd-hr"></div>
+      <div class="card-head" style="margin:18px 0 8px">
+        <h3>Over time</h3>
+        <div class="chips filters" id="wd-series"></div>
+      </div>
+      <div class="lanes" id="wd-lanes"></div>
     </div>
     <div id="wd-strength"></div>
   </dialog>
