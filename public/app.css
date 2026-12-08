@@ -592,3 +592,71 @@ h2 .info, h3 .info { width: 15px; height: 15px; font-size: 10px; vertical-align:
   color: var(--k); background: color-mix(in srgb, var(--k) 15%, transparent);
 }
 .wk-ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Subtle motion */
+:root { --ease: cubic-bezier(.22, 1, .36, 1); }
+
+@keyframes coach-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes coach-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes coach-pop {
+  from { opacity: 0; transform: translateY(4px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes coach-grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes coach-toast {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* Page & card entrance */
+[data-pages].on { animation: coach-rise .24s var(--ease) both; }
+[data-pages].on > .card,
+[data-pages].on > .panel-grid > .card { animation: coach-rise .28s var(--ease) both; }
+[data-pages].on > .card:nth-child(2) { animation-delay: 30ms; }
+[data-pages].on > .card:nth-child(3) { animation-delay: 60ms; }
+[data-pages].on > .card:nth-child(4) { animation-delay: 90ms; }
+
+/* Charts, readiness & data visuals */
+.chart svg,
+.rd-bars svg,
+.radar svg,
+.heatmap svg,
+.lanes svg,
+.ex-card svg { animation: coach-fade .3s var(--ease) both; }
+
+.rd-ring svg { animation: coach-pop .36s var(--ease) both; }
+.rd-part .track i,
+.bar-row .fill,
+.goal-mini .track i,
+.goal-sum .track i { transform-origin: left center; animation: coach-grow-x .42s var(--ease) both; }
+
+/* Dialogs, tooltips & toasts */
+dialog[open] { animation: coach-pop .2s var(--ease) both; }
+dialog[open]::backdrop { animation: coach-fade .18s ease-out both; }
+.tooltip:not([hidden]) { animation: coach-fade .12s ease-out both; }
+.toast { animation: coach-toast .22s var(--ease) both; }
+
+/* Smooth control & card hover transitions */
+.seg button { transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease); }
+.insight { transition: border-color .16s var(--ease), transform .16s var(--ease); }
+.list li.clickable { transition: background .14s var(--ease); }
+.progress i { transition: width .35s var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
