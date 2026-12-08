@@ -24,13 +24,13 @@
 
   <main id="app">
     <section id="empty" class="empty" hidden>
-      <h2>Bring in your Apple Health data</h2>
+      <h2>Bring in your health data</h2>
       <ol>
-        <li>On your iPhone open <b>Health</b> → tap your profile picture → <b>Export All Health Data</b>.</li>
-        <li>AirDrop or save <code>export.zip</code> to this Mac.</li>
-        <li>Drop it below. Everything stays on this machine.</li>
+        <li><b>iPhone (Apple Health):</b> Health → profile picture → <b>Export All Health Data</b> → save <code>export.zip</code>.</li>
+        <li><b>Android (Google Fit):</b> <a href="https://takeout.google.com" target="_blank" rel="noopener">Google Takeout</a> → select <b>Fit</b> → download the <code>takeout-*.zip</code>.</li>
+        <li>Drop the zip below. Everything stays on this machine.</li>
       </ol>
-      <button class="btn primary" id="btn-import-empty">Choose export.zip</button>
+      <button class="btn primary" id="btn-import-empty">Choose export file</button>
       <p class="hint">Want it to stay up to date automatically? See “Live sync” in the README.</p>
     </section>
 
@@ -271,16 +271,17 @@
   <div class="tooltip" id="tooltip" hidden></div>
 
   <dialog id="import-dialog">
-    <form method="dialog" class="dlg-head"><h3>Import Apple Health export</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <form method="dialog" class="dlg-head"><h3>Import health data</h3><button class="icon-btn" aria-label="Close">✕</button></form>
     <label class="drop" id="drop">
       <input type="file" id="file" accept=".zip,.xml,.csv" hidden>
-      <span class="drop-title">Drop <code>export.zip</code> or a Hevy CSV here</span>
+      <span class="drop-title">Drop an Apple Health zip, Google Fit Takeout zip/CSV, or Hevy CSV here</span>
       <span class="muted">or click to choose</span>
     </label>
     <div class="progress" id="progress" hidden><div class="bar"><i id="progress-bar"></i></div><span id="progress-text"></span></div>
     <p class="muted small"><b>Apple Health:</b> on iPhone, Health → profile picture → Export All Health Data.<br>
+      <b>Google Fit (Android):</b> Google Takeout → select Fit → drop <code>takeout-*.zip</code> or <code>Daily activity metrics.csv</code>.<br>
       <b>Hevy (exercises &amp; sets):</b> Hevy → Profile → Settings → Export &amp; Import Data → Export Workouts.<br>
-      Re-importing either is safe: nothing is duplicated.</p>
+      Re-importing any of these is safe: nothing is duplicated.</p>
   </dialog>
 
   <dialog id="claude-dialog" class="wide">

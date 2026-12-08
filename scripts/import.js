@@ -1,10 +1,10 @@
-// Usage: npm run import -- ~/Downloads/export.zip   (or a Hevy workouts CSV)
+// Usage: npm run import -- ~/Downloads/export.zip   (Apple Health, Google Fit Takeout, or Hevy CSV)
 import { runImport } from '../lib/runImport.js';
 import { writeExports, EXPORT_DIR } from '../lib/exporter.js';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('Usage: npm run import -- <export.zip | export.xml | hevy workouts.csv>');
+  console.error('Usage: npm run import -- <export.zip | takeout.zip | Daily activity metrics.csv | hevy workouts.csv>');
   process.exit(1);
 }
 
