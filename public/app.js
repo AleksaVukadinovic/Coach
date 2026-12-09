@@ -132,7 +132,7 @@ const hideTip = () => (tooltip.hidden = true);
 /**
  * layers: [{ key, label, color, pts:[[date,v]], kind:'bar'|'line', stack?:true, thin?:true }]
  */
-function drawChart(container, { layers, keys, unit, m, zeroBased }) {
+function drawChart(container, { layers, keys, unit, m, zeroBased, refLine }) {
   container.innerHTML = '';
   const W = container.clientWidth, H = container.clientHeight;
   if (W < 100) return;
@@ -152,6 +152,7 @@ function drawChart(container, { layers, keys, unit, m, zeroBased }) {
     if (stacks.length) hi = Math.max(hi, s);
   }
   layers.forEach((l, i) => { if (!l.stack) for (const [, v] of l.pts) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  if (refLine && Number.isFinite(refLine.value)) { lo = Math.min(lo, refLine.value); hi = Math.max(hi, refLine.value); }
   if (zeroBased || stacks.length) lo = 0;
   else { const padv = (hi - lo) * 0.15 || Math.abs(hi) * 0.05 || 1; lo -= padv; hi += padv; }
   if (!Number.isFinite(hi)) return;
@@ -211,6 +212,18 @@ function drawChart(container, { layers, keys, unit, m, zeroBased }) {
     }
     root.append(g);
   });
+
+  if (refLine && Number.isFinite(refLine.value)) {
+    const ry = Y(refLine.value);
+    const rg = svg('g', { class: 'refline' });
+    rg.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: ry, y2: ry, stroke: refLine.color || 'var(--text-2)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
+    if (refLine.label) {
+      const rl = svg('text', { x: W - pad.r - 4, y: Math.max(pad.t + 10, ry - 5), 'text-anchor': 'end', fill: refLine.color || 'var(--text-2)' });
+      rl.textContent = refLine.label;
+      rg.append(rl);
+    }
+    root.append(rg);
+  }
 
   // hover layer
   const cross = svg('line', { class: 'crosshair', y1: pad.t, y2: pad.t + ih, visibility: 'hidden' });
@@ -312,8 +325,12 @@ function renderFocus() {
     keys = xKeys(unit, b.from, b.to, bp);
     layers = [{ key: m.key, label: m.label, color, kind: 'line', bridge: true, dots: bp.length <= 45, pts: bp }];
   }
+  const refLine = m.key === 'calories_in' && meta.calorieBudget
+    ? { value: meta.calorieBudget, label: `Budget ${fmtNum(meta.calorieBudget, 0)} kcal`, color: 'var(--text-2)' }
+    : null;
+  if (refLine) legend.push([`Budget (${fmtNum(meta.calorieBudget, 0)} kcal)`, 'var(--text-2)']);
   $('#focus-legend').innerHTML = legend.map(([l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join('');
-  drawChart($('#focus-chart'), { layers, keys, unit, m, zeroBased: m.agg === 'sum' });
+  drawChart($('#focus-chart'), { layers, keys, unit, m, zeroBased: m.agg === 'sum', refLine });
   if (!pts.length) {
     $('#focus-chart').innerHTML = `<div class="chart-empty">No ${esc(m.label.toLowerCase())} data in this period.${range !== 'all' ? ' Try a longer range above.' : ''}</div>`;
   }
@@ -398,6 +415,131 @@ function renderCategorySummary() {
     $('#focus').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
 }
+
+// Nutrition page: calorie budget + micronutrient breakdown
+function renderNutrition() {
+  const budget = meta.calorieBudget;
+  const calPts = series.calories_in || [];
+  const avgCal = calPts.length ? calPts.reduce((a, p) => a + p[1], 0) / calPts.length : null;
+
+  // Estimate average total daily burn (resting + active) as context for setting a budget
+  const basal = series.basal_energy || [], active = series.active_energy || [];
+  const avgBurn = basal.length && active.length
+    ? (basal.reduce((a, p) => a + p[1], 0) / basal.length) + (active.reduce((a, p) => a + p[1], 0) / active.length)
+    : null;
+
+  $('#btn-budget-edit').textContent = budget ? 'Edit budget' : 'Set budget';
+  $('#btn-budget-clear').hidden = !budget;
+  $('#budget-sub').textContent = avgBurn ? `Est. daily burn ~${fmtNum(avgBurn, 0)} kcal` : 'Daily calorie target';
+
+  const body = $('#budget-body');
+  if (!budget) {
+    body.innerHTML = `<p class="muted small" style="margin:6px 0 0">No calorie budget set. Set a daily target to track your intake against it and display a budget line on the Calories eaten chart.</p>`;
+  } else if (avgCal == null) {
+    body.innerHTML = `<div class="budget-summary">
+      <div class="budget-main"><b>${fmtNum(budget, 0)}</b> <span class="muted">kcal / day target</span></div>
+      <span class="muted small">No calories logged in this period</span>
+    </div>`;
+  } else {
+    const diff = avgCal - budget;
+    const pct = Math.round((avgCal / budget) * 100);
+    const within = calPts.filter(([, v]) => v <= budget).length;
+    const over = diff > 0;
+    const statusCls = Math.abs(diff) <= budget * 0.05 ? 'good' : over ? 'bad' : 'good';
+    const statusTxt = Math.abs(diff) < 1 ? 'Right on budget' : `${fmtNum(Math.abs(diff), 0)} kcal ${over ? 'over' : 'under'} budget`;
+    body.innerHTML = `
+      <div class="budget-summary">
+        <div class="budget-main">
+          <span class="budget-cur">${fmtNum(avgCal, 0)}</span>
+          <span class="muted">/ ${fmtNum(budget, 0)} kcal avg</span>
+          <span class="budget-pill ${statusCls}">${statusTxt}</span>
+        </div>
+        <span class="muted small">${within} / ${calPts.length} logged day${calPts.length === 1 ? '' : 's'} within budget</span>
+      </div>
+      <div class="budget-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+        <i class="${statusCls}" style="width:${Math.min(100, pct)}%"></i>
+      </div>`;
+  }
+
+  // Micronutrient breakdown
+  const micros = meta.micronutrients || [];
+  const presentKeys = new Set(meta.metrics.map(m => m.key));
+  const withData = micros.filter(n => (series[n.key] || []).length > 0);
+  $('#micros-empty-note').hidden = withData.length > 0;
+  $('#micros-sub').textContent = withData.length
+    ? `${withData.length} of ${micros.length} tracked in this period · vs standard Daily Value`
+    : 'daily average vs standard Daily Value';
+
+  const groups = [
+    ['Vitamins', micros.filter(n => n.micro === 'vitamin')],
+    ['Minerals', micros.filter(n => n.micro === 'mineral')],
+  ];
+  const grid = $('#micros-grid');
+  grid.innerHTML = groups.map(([title, list]) => {
+    const rows = list.map(n => {
+      const pts = series[n.key] || [];
+      const avg = pts.length ? pts.reduce((a, p) => a + p[1], 0) / pts.length : null;
+      const pct = avg != null && n.dv ? Math.round((avg / n.dv) * 100) : null;
+      const barCls = pct == null ? '' : n.better === 'down' ? (pct > 100 ? 'bad' : 'good') : (pct >= 80 ? 'good' : 'warn');
+      const clickable = presentKeys.has(n.key) && pts.length > 0;
+      const valTxt = avg != null
+        ? `<b>${fmtNum(avg, n.decimals)}</b> <span class="muted">/ ${fmtNum(n.dv, n.decimals)} ${n.unit}</span>`
+        : `<span class="muted">— / ${fmtNum(n.dv, n.decimals)} ${n.unit}</span>`;
+      const pctTxt = pct != null ? `<span class="micro-pct ${barCls}">${pct}%</span>` : `<span class="micro-pct muted">—</span>`;
+      return `<div class="micro-row${clickable ? ' clickable' : ''}"${clickable ? ` data-k="${n.key}" tabindex="0" role="button"` : ''}>
+        <div class="micro-top">
+          <span class="micro-name">${esc(n.label)}${infoIcon(n.key, n.label)}</span>
+          <span class="micro-val">${valTxt}${pctTxt}</span>
+        </div>
+        <div class="micro-bar"><i class="${barCls}" style="width:${pct != null ? Math.min(100, pct) : 0}%"></i></div>
+      </div>`;
+    }).join('');
+    return `<div class="micro-group"><h4>${title}</h4>${rows}</div>`;
+  }).join('');
+
+  grid.querySelectorAll('.micro-row.clickable').forEach(row => {
+    const open = () => {
+      setFocus(row.dataset.k);
+      renderFocus();
+      renderCards();
+      $('#focus').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  });
+}
+
+$('#btn-budget-edit').addEventListener('click', () => {
+  const form = $('#budget-form');
+  form.hidden = false;
+  $('#budget-input').value = meta.calorieBudget ?? '';
+  $('#budget-input').focus();
+  $('#budget-input').select();
+});
+$('#btn-budget-cancel').addEventListener('click', () => { $('#budget-form').hidden = true; });
+$('#btn-budget-clear').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/nutrition/budget', { method: 'DELETE' });
+    meta.calorieBudget = r.calorieBudget;
+    $('#budget-form').hidden = true;
+    renderNutrition();
+    if (focus === 'calories_in') renderFocus();
+    toast('Calorie budget removed');
+  } catch (e) { toast(e.message); }
+});
+$('#budget-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const val = Number($('#budget-input').value);
+  if (!(val >= 100 && val <= 20000)) return toast('Enter a budget between 100 and 20,000 kcal');
+  try {
+    const r = await api('/api/nutrition/budget', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ budget: val }) });
+    meta.calorieBudget = r.calorieBudget;
+    $('#budget-form').hidden = true;
+    renderNutrition();
+    if (focus === 'calories_in') renderFocus();
+    toast(`Calorie budget set to ${fmtNum(r.calorieBudget, 0)} kcal/day`);
+  } catch (err) { toast(err.message); }
+});
 
 // Nights the automatic sleep check left out, with a way to put each back
 const IGNORE_REASON = {
@@ -2033,6 +2175,7 @@ function showPage() {
     renderCards();
     renderCategorySummary();
     if (page === 'sleep') renderIgnoredNights();
+    if (page === 'nutrition') renderNutrition();
   } else if (page === 'home') { renderHome(); renderReadiness(); renderHomeInsights(); }
   else if (page === 'insights') renderInsights();
   else if (page === 'workouts') { renderWorkoutsPage(); renderConsistency(); }

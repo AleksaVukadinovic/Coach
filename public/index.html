@@ -120,6 +120,31 @@
       </section>
       <div id="profile-charts" data-pages="profile"></div>
 
+      <!-- Nutrition: calorie budget -->
+      <section class="card block budget-card" id="nutrition-budget-card" data-pages="nutrition">
+        <div class="card-head">
+          <div>
+            <h3>Calorie budget</h3>
+            <span class="muted small" id="budget-sub"></span>
+          </div>
+          <div class="budget-actions" id="budget-actions">
+            <button class="btn" id="btn-budget-edit" type="button">Set budget</button>
+          </div>
+        </div>
+        <form class="budget-form" id="budget-form" hidden>
+          <label class="budget-input-wrap">
+            <span class="muted small">Daily target</span>
+            <span class="with-unit"><input type="number" id="budget-input" min="100" max="20000" step="50" placeholder="e.g. 2200" inputmode="numeric"><span>kcal / day</span></span>
+          </label>
+          <div class="budget-form-btns">
+            <button class="btn primary" type="submit">Save</button>
+            <button class="link-btn" type="button" id="btn-budget-clear" hidden>Remove</button>
+            <button class="link-btn" type="button" id="btn-budget-cancel">Cancel</button>
+          </div>
+        </form>
+        <div id="budget-body"></div>
+      </section>
+
       <!-- Health categories -->
       <section class="focus card" id="focus" data-pages="activity heart sleep nutrition mind">
         <div class="focus-head">
@@ -136,6 +161,17 @@
         <div class="chart" id="focus-chart"></div>
       </section>
       <div id="sections"></div>
+
+      <!-- Nutrition: micronutrient breakdown -->
+      <section class="card block" id="nutrition-micros-card" data-pages="nutrition">
+        <div class="card-head">
+          <h3>Micronutrient breakdown</h3>
+          <span class="muted small" id="micros-sub">daily average vs standard Daily Value</span>
+        </div>
+        <p class="muted small" id="micros-empty-note" hidden style="margin:0 0 12px">No micronutrients logged in this period yet. Log food with a nutrition app synced to Apple Health or Google Fit, then re-import or sync to populate this breakdown.</p>
+        <div class="micro-grid" id="micros-grid"></div>
+      </section>
+
       <section class="card block" id="cat-summary" data-pages="activity heart sleep nutrition mind">
         <div class="card-head"><h3>Period summary</h3><span class="muted small" id="cat-summary-sub"></span></div>
         <div class="table-wrap"><table class="summary" id="cat-table"></table></div>

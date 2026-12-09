@@ -651,6 +651,45 @@ dialog[open]::backdrop { animation: coach-fade .18s ease-out both; }
 .list li.clickable { transition: background .14s var(--ease); }
 .progress i { transition: width .35s var(--ease); }
 
+/* Nutrition: calorie budget & micronutrient breakdown */
+.refline text { font-size: 11px; font-weight: 500; }
+
+.budget-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 12px 0 4px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
+.budget-input-wrap { display: flex; flex-direction: column; gap: 4px; }
+.budget-input-wrap .with-unit input { width: 130px; }
+.budget-form-btns { display: flex; align-items: center; gap: 10px; }
+
+.budget-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 6px; }
+.budget-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.budget-cur { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.budget-pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; }
+.budget-pill.good { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+.budget-pill.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+
+.budget-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
+.budget-bar i { display: block; height: 100%; border-radius: 99px; transition: width .35s var(--ease); }
+.budget-bar i.good { background: var(--good); }
+.budget-bar i.bad { background: var(--bad); }
+
+.micro-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 720px) { .micro-grid { grid-template-columns: 1fr; } }
+.micro-group h4 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.micro-row { padding: 7px 8px; margin: 0 -8px; border-radius: 8px; }
+.micro-row.clickable { cursor: pointer; transition: background .14s var(--ease); }
+.micro-row.clickable:hover { background: var(--surface-2); }
+.micro-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; margin-bottom: 5px; }
+.micro-name { font-weight: 500; }
+.micro-val { font-variant-numeric: tabular-nums; font-size: 12.5px; display: flex; align-items: baseline; gap: 8px; }
+.micro-pct { min-width: 36px; text-align: right; font-weight: 600; font-size: 12px; }
+.micro-pct.good { color: var(--good); }
+.micro-pct.warn { color: var(--c-nutrition); }
+.micro-pct.bad { color: var(--bad); }
+.micro-bar { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.micro-bar i { display: block; height: 100%; border-radius: 99px; transition: width .35s var(--ease); }
+.micro-bar i.good { background: var(--good); }
+.micro-bar i.warn { background: var(--c-nutrition); }
+.micro-bar i.bad { background: var(--bad); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;

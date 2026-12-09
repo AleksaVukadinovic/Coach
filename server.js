@@ -62,6 +62,8 @@ function meta() {
     exportDir: EXPORT_DIR,
     info: INFO, // ⓘ tooltip text per metric key
     syncProtected: !!SYNC_TOKEN,
+    calorieBudget: Number(getSetting('calorie_budget')) || null,
+    micronutrients: METRICS.filter(m => m.micro).map(({ key, label, unit, micro, dv, decimals, better }) => ({ key, label, unit, micro, dv, decimals, better })),
   };
 }
 
@@ -248,6 +250,28 @@ async function handleApi(req, res, url) {
       refreshExports();
     }
     return send(res, 200, { text: getSetting('goals', '') });
+  }
+
+  if (p === '/api/nutrition/budget') {
+    if (req.method === 'DELETE') {
+      setSetting('calorie_budget', '');
+      refreshExports();
+      return send(res, 200, { ok: true, calorieBudget: null });
+    }
+    if (req.method === 'PUT') {
+      const { budget } = await readJson(req);
+      if (budget == null || budget === '') {
+        setSetting('calorie_budget', '');
+        refreshExports();
+        return send(res, 200, { ok: true, calorieBudget: null });
+      }
+      const n = Math.round(Number(budget));
+      if (!Number.isFinite(n) || n < 100 || n > 20000) return send(res, 400, { error: 'Enter a daily calorie budget between 100 and 20,000 kcal' });
+      setSetting('calorie_budget', String(n));
+      refreshExports();
+      return send(res, 200, { ok: true, calorieBudget: n });
+    }
+    return send(res, 200, { calorieBudget: Number(getSetting('calorie_budget')) || null });
   }
 
   if (p === '/api/journal' && req.method === 'GET') {
