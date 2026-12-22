@@ -309,9 +309,9 @@
   <dialog id="import-dialog">
     <form method="dialog" class="dlg-head"><h3>Import health data</h3><button class="icon-btn" aria-label="Close">✕</button></form>
     <label class="drop" id="drop">
-      <input type="file" id="file" accept=".zip,.xml,.csv" hidden>
-      <span class="drop-title">Drop an Apple Health zip, Google Fit Takeout zip/CSV, or Hevy CSV here</span>
-      <span class="muted">or click to choose</span>
+      <input type="file" id="file" accept=".zip,.xml,.csv" multiple hidden>
+      <span class="drop-title">Drop Apple Health zip, Google Fit Takeout zip/CSV, or Hevy CSV files here</span>
+      <span class="muted">or click to choose — you can upload multiple files at once</span>
     </label>
     <div class="progress" id="progress" hidden><div class="bar"><i id="progress-bar"></i></div><span id="progress-text"></span></div>
     <p class="muted small"><b>Apple Health:</b> on iPhone, Health → profile picture → Export All Health Data.<br>

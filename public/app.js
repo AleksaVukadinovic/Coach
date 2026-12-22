@@ -594,9 +594,10 @@ async function renderReadiness() {
   const today = new Date().toLocaleDateString('sv');
   const days = await api(`/api/readiness?from=${addDays(today, -45)}`);
   const card = $('#readiness-card');
-  card.hidden = !days.length;
-  if (!days.length) return;
   const r = days[days.length - 1];
+  const hasLastNightSleep = r && r.date === today && Boolean(r.parts?.sleep);
+  card.hidden = !hasLastNightSleep;
+  if (!hasLastNightSleep) return;
   const color = levelColor(r.score);
   card.style.setProperty('--rd', color);
 
@@ -2353,16 +2354,19 @@ const importDlg = $('#import-dialog');
 const openImport = () => { $('#progress').hidden = true; importDlg.showModal(); };
 $('#btn-import').addEventListener('click', openImport);
 $('#btn-import-empty').addEventListener('click', openImport);
-$('#file').addEventListener('change', e => e.target.files[0] && upload(e.target.files[0]));
+$('#file').addEventListener('change', e => {
+  if (e.target.files.length) uploadFiles(e.target.files);
+  e.target.value = '';
+});
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('over')));
-drop.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) upload(f); });
+drop.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault();
-  const f = e.dataTransfer?.files[0];
-  if (f && !importDlg.open) { openImport(); upload(f); }
+  const files = e.dataTransfer?.files;
+  if (files?.length && !importDlg.open) { openImport(); uploadFiles(files); }
 });
 
 function setProgress(pct, text) {
@@ -2371,33 +2375,73 @@ function setProgress(pct, text) {
   $('#progress-text').textContent = text;
 }
 
-function upload(file) {
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/import');
-  xhr.upload.onprogress = e => e.lengthComputable && setProgress((e.loaded / e.total) * 40, `Uploading ${(e.loaded / 1e6).toFixed(0)} / ${(e.total / 1e6).toFixed(0)} MB`);
-  xhr.onload = () => {
-    if (xhr.status >= 300) return setProgress(0, `Upload failed: ${xhr.responseText}`);
-    poll();
-  };
-  xhr.onerror = () => setProgress(0, 'Upload failed: can’t reach the Coach server. Run “npm start” and open http://localhost:4242');
-  setProgress(1, 'Uploading…');
-  xhr.send(file);
+function summarizeImport(s) {
+  return s.kind === 'hevy'
+    ? `${s.sessions} Hevy sessions, ${s.sets.toLocaleString()} sets`
+    : `${s.records.toLocaleString()} records → ${s.days} days, ${s.workouts} workouts`;
 }
 
-async function poll() {
-  const s = await api('/api/import/status');
-  if (s.state === 'running') {
-    const pct = s.total ? 40 + (s.bytes / s.total) * 58 : 60;
-    setProgress(pct, `Reading health records… ${(s.records || 0).toLocaleString()}`);
-    return setTimeout(poll, 600);
+function uploadOne(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/import');
+    xhr.upload.onprogress = e => e.lengthComputable && onProgress((e.loaded / e.total) * 40, `Uploading ${(e.loaded / 1e6).toFixed(0)} / ${(e.total / 1e6).toFixed(0)} MB`);
+    xhr.onload = () => {
+      if (xhr.status >= 300) return reject(new Error(xhr.responseText || `HTTP ${xhr.status}`));
+      pollOne(onProgress).then(resolve, reject);
+    };
+    xhr.onerror = () => reject(new Error('can’t reach the Coach server. Run “npm start” and open http://localhost:4242'));
+    onProgress(1, 'Uploading…');
+    xhr.send(file);
+  });
+}
+
+async function pollOne(onProgress) {
+  while (true) {
+    const s = await api('/api/import/status');
+    if (s.state === 'running') {
+      const pct = s.total ? 40 + (s.bytes / s.total) * 58 : 60;
+      onProgress(pct, `Reading health records… ${(s.records || 0).toLocaleString()}`);
+      await new Promise(r => setTimeout(r, 600));
+      continue;
+    }
+    if (s.state === 'error') throw new Error(s.error);
+    if (s.state === 'done') return s;
+    await new Promise(r => setTimeout(r, 300));
   }
-  if (s.state === 'error') return setProgress(0, `Import failed: ${s.error}`);
-  if (s.state === 'done') {
-    setProgress(100, s.kind === 'hevy'
-      ? `Done · ${s.sessions} Hevy sessions, ${s.sets.toLocaleString()} sets`
-      : `Done · ${s.records.toLocaleString()} records → ${s.days} days, ${s.workouts} workouts`);
-    await load();
-    setTimeout(() => importDlg.close(), 1400);
+}
+
+let uploading = false;
+async function uploadFiles(fileList) {
+  if (uploading) return;
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  uploading = true;
+  const total = files.length;
+  const summaries = [];
+  const errors = [];
+  try {
+    for (let i = 0; i < total; i++) {
+      const file = files[i];
+      const prefix = total > 1 ? `[${i + 1}/${total}] ${file.name}: ` : '';
+      const scale = pct => ((i + pct / 100) / total) * 100;
+      try {
+        const result = await uploadOne(file, (pct, msg) => setProgress(scale(pct), `${prefix}${msg}`));
+        summaries.push(summarizeImport(result));
+      } catch (err) {
+        errors.push(`${file.name}: ${err.message}`);
+      }
+    }
+    if (summaries.length) await load();
+    if (errors.length) {
+      const ok = summaries.length ? `Imported ${summaries.length}/${total}. ` : '';
+      setProgress(summaries.length ? 100 : 0, `${ok}Failed: ${errors.join('; ')}`);
+    } else {
+      setProgress(100, `Done · ${summaries.join(' · ')}`);
+      setTimeout(() => importDlg.close(), total > 1 ? 1800 : 1400);
+    }
+  } finally {
+    uploading = false;
   }
 }
 

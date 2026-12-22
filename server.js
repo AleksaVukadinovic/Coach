@@ -103,7 +103,7 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/import' && req.method === 'POST') {
-    if (importState.state === 'running') return send(res, 409, { error: 'An import is already running' });
+    if (importState.state === 'running' || importState.state === 'uploading') return send(res, 409, { error: 'An import is already running' });
     fs.mkdirSync(UPLOADS, { recursive: true });
     const file = path.join(UPLOADS, `upload-${Date.now()}`);
     importState = { state: 'uploading', bytes: 0 };
