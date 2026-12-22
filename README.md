@@ -14,6 +14,17 @@ npm start
 
 Then open http://localhost:4242.
 
+To try it on made-up data first, run `npm run demo` and open http://localhost:4343. It writes to `data-demo/` and never touches your own data.
+
+## What's in it
+
+- **Overview** with daily goal rings and streaks, readiness, highlights and insights. Use **Customise overview** to choose sections and cards.
+- **Explore**: compare any two metrics (same day or next day), see the strongest relationships, and view a year of one metric as a heatmap.
+- **Records**: lifetime milestones, best days and weeks, workout records and goal streaks.
+- **Ranges**: 7D, 30D, 90D, 6M, year to date, 1Y, all, or a custom range.
+- **Appearance**: eight colour themes in light and dark, compact density, sharp corners, animations off, and a privacy blur for screen sharing.
+- **⌘K** searches pages, metrics, themes and actions. Press **?** for all keyboard shortcuts.
+
 ## Getting data in
 
 Apple doesn't offer a web API for Health, so there are two ways to get data in:
@@ -40,6 +51,17 @@ Hevy only sends Apple Health a summary of each workout: its title, duration and 
 2. Drop the CSV on **Import**, or run `npm run import -- ~/Downloads/workouts.csv`.
 
 Each Hevy session is matched to its Apple Health workout by start time, within 10 minutes. Click any workout to see its heart-rate trace, and, for strength sessions, its exercises, sets, RPE, volume and estimated 1RM. Re-export and re-import whenever you like.
+
+### Other sources
+
+Drop any of these on **Import** (or use `npm run import -- <file>`):
+
+| Source | File |
+|---|---|
+| Google Fit (Android) | Google Takeout zip, or `Daily activity metrics.csv` |
+| Strong | The app's workout CSV export. Weights are read as kg unless the file says lb. |
+| Garmin, Strava, Komoot, Polar… | `.gpx` or `.tcx` activity files. One that matches an existing workout's start time adds its route and heart rate to it. |
+| Anything else | A CSV whose first column is `date` (`YYYY-MM-DD`) and whose other columns are named after metrics, with optional units: `weight [lb]`, `steps`, `Resting heart rate`. Coach's own `daily.csv` works. |
 
 ### 2. Live sync (optional, automatic)
 
@@ -75,6 +97,26 @@ The easiest way to use them is to click **For Claude → Copy with coach prompt*
 
 The **Goals & context** box and the **Journal** are there to tell Claude what the numbers can't, like training plans, injuries, illness, stress or travel.
 
+### Let Claude query your data (MCP)
+
+`scripts/mcp.js` is a [Model Context Protocol](https://modelcontextprotocol.io) server, so Claude can look things up itself instead of you pasting exports.
+
+```bash
+claude mcp add coach -- node --no-warnings /path/to/Coach/scripts/mcp.js
+```
+
+For the Claude desktop app, add it to `claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "coach": { "command": "node", "args": ["--no-warnings", "/path/to/Coach/scripts/mcp.js"] } } }
+```
+
+Its tools read your summary, daily values, workouts, exercise history, records and goals. The one tool that writes adds a journal entry. Whatever Claude reads through it is sent to Claude as part of your conversation.
+
+### Calendar and backup
+
+Under **For Claude** you can download your workouts as a calendar file (`.ics`) and a copy of the whole database. To restore, stop Coach, delete `data/health.db-wal` and `data/health.db-shm`, and replace `data/health.db` with the backup.
+
 ## How values are computed
 
 - **Totals** (steps, distance, energy, exercise, food): summed per source, and the biggest source for the day wins. That stops iPhone and Watch steps from being counted twice.
@@ -90,8 +132,11 @@ server.js            HTTP server + JSON API
 lib/metrics.js       metric catalogue (add new Apple Health types here)
 lib/importExport.js  streaming export.zip / export.xml importer
 lib/ingest.js        Health Auto Export JSON receiver
+lib/runImport.js     picks the importer for a file (also strong.js, csvImport.js, activityFile.js)
+lib/records.js       daily goals, streaks, records
 lib/aggregate.js     samples → daily values
 lib/exporter.js      Markdown / CSV generation
+scripts/             command-line import, demo mode, MCP server
 public/              dashboard (vanilla JS, SVG charts)
 data/                your database and exports (git-ignored)
 ```

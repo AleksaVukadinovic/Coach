@@ -7,6 +7,8 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node --no-warnings server.js",
-    "import": "node --no-warnings scripts/import.js"
+    "import": "node --no-warnings scripts/import.js",
+    "demo": "node --no-warnings scripts/demo.js",
+    "mcp": "node --no-warnings scripts/mcp.js"
   }
 }

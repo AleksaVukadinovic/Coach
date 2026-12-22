@@ -4,7 +4,7 @@ import { writeExports, EXPORT_DIR } from '../lib/exporter.js';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('Usage: npm run import -- <export.zip | takeout.zip | Daily activity metrics.csv | hevy workouts.csv>');
+  console.error('Usage: npm run import -- <export.zip | takeout.zip | workouts.csv (Hevy/Strong) | activity.gpx/.tcx | daily.csv>');
   process.exit(1);
 }
 
@@ -15,8 +15,12 @@ const result = await runImport(file, ({ bytes, total, records }) => {
 });
 writeExports();
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
-if (result.kind === 'hevy') {
-  console.log(`Imported ${result.sessions} Hevy sessions (${result.sets} sets, ${result.addedWorkouts} not in Apple Health) in ${secs}s`);
+if (result.kind === 'activity') {
+  console.log(`${result.type} ${result.merged ? 'merged with an existing workout' : 'added'} in ${secs}s`);
+} else if (result.kind === 'csv') {
+  console.log(`Imported ${result.values} values across ${result.days} days in ${secs}s`);
+} else if (result.kind === 'hevy') {
+  console.log(`Imported ${result.sessions} ${result.app || 'Hevy'} sessions (${result.sets} sets, ${result.addedWorkouts} not in Apple Health) in ${secs}s`);
 } else {
   console.log(`\nImported ${result.records.toLocaleString()} records → ${result.days} days, ${result.values} daily values, ${result.workouts} workouts in ${secs}s`);
 }

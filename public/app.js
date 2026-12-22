@@ -1,3 +1,6 @@
+import { initShell, navIcon, applyLayout, highlights } from './shell.js';
+import { initPages, resetPageCaches, renderDailyGoals, renderRecords, renderExplore } from './pages.js';
+
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, html = '') => Object.assign(document.createElement(tag), attrs, html ? { innerHTML: html } : {});
 const SVG = 'http://www.w3.org/2000/svg';
@@ -44,12 +47,22 @@ function toast(msg) {
 
 // ---------- periods ----------
 function bounds() {
-  const to = meta.range.last;
+  let to = meta.range.last;
   if (range === 'all') return { from: meta.range.first, to, prevFrom: null, prevTo: null, days: daysBetween(meta.range.first, to) };
-  const n = Number(range);
-  const from = addDays(to, -n + 1);
+  let from;
+  if (range === 'custom') {
+    const c = customRange();
+    from = c.from; to = c.to;
+  } else if (range === 'ytd') from = `${to.slice(0, 4)}-01-01`;
+  else from = addDays(to, -(Number(range) || 30) + 1);
+  const n = daysBetween(from, to);
   const prevTo = addDays(from, -1);
   return { from, to, prevFrom: addDays(prevTo, -n + 1), prevTo, days: n };
+}
+function customRange() {
+  const last = meta.range.last;
+  const from = store.get('customFrom', addDays(last, -29)), to = store.get('customTo', last);
+  return from <= to ? { from, to } : { from: to, to: from };
 }
 
 function stat(m, pts) {
@@ -295,7 +308,7 @@ function renderFocus() {
   $('#focus-title').innerHTML = `${esc(m.label)}${infoIcon(m.key, m.label)}`;
   $('#focus-value').textContent = fmtNum(cur, m.decimals);
   $('#focus-unit').textContent = m.unit;
-  $('#focus-delta').innerHTML = `${m.agg === 'last' ? 'latest' : m.agg === 'sum' ? 'daily average' : 'average'}${dl ? ` · ${dl.html} vs previous ${range === 'all' ? '' : range + ' days'}` : ''}`;
+  $('#focus-delta').innerHTML = `${m.agg === 'last' ? 'latest' : m.agg === 'sum' ? 'daily average' : 'average'}${dl ? ` · ${dl.html} vs previous ${range === 'all' ? '' : b.days + ' days'}` : ''}`;
 
   let layers, keys, legend = [];
   if (m.key === 'sleep_total' && (series.sleep_deep?.length || series.sleep_rem?.length)) {
@@ -392,7 +405,7 @@ function metricCard(m, onClick) {
 function renderCategorySummary() {
   const M = meta.metrics.filter(m => m.category === page);
   const b = bounds();
-  $('#cat-summary-sub').textContent = range === 'all' ? 'all time' : `last ${range} days vs the ${range} before`;
+  $('#cat-summary-sub').textContent = range === 'all' ? 'all time' : `${b.days} days vs the ${b.days} before`;
   const head = `<thead><tr><th>Metric</th><th>Average</th><th>Lowest</th><th>Highest</th>${range === 'all' ? '' : '<th>Previous</th><th>Change</th>'}<th>Days with data</th></tr></thead>`;
   const rows = M.map(m => {
     const pts = series[m.key] || [];
@@ -795,13 +808,11 @@ $('#cons-prev').addEventListener('click', () => { consYear--; renderConsistency(
 $('#cons-next').addEventListener('click', () => { consYear++; renderConsistency(); });
 
 // ---------- overview ----------
-const HIGHLIGHTS = ['steps', 'active_energy', 'exercise_min', 'sleep_total', 'resting_hr', 'hrv', 'vo2max', 'calories_in'];
-
 function renderHome() {
   const M = metricByKey();
   const grid = $('#home-cards');
   grid.innerHTML = '';
-  for (const k of HIGHLIGHTS.filter(k => M[k] && series[k]?.length).slice(0, 8)) {
+  for (const k of highlights().filter(k => M[k] && series[k]?.length).slice(0, 8)) {
     grid.append(metricCard(M[k], () => { setFocus(k); navigate(PAGES[M[k].category].path); }));
   }
 
@@ -1694,7 +1705,7 @@ function openHistory(k) {
     const li = el('li', { className: hidden ? 'is-hidden' : '' }, `
       <div><div class="title">${fmtNum(v, m.decimals)} ${m.unit}${hidden ? '<span class="badge">HIDDEN</span>' : flagged ? '<span class="badge warn">LOOKS OFF</span>' : ''}</div>
         <div class="subtle">${fmtDay(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
-      <div class="right"><span class="origin">${origin === 'manual' ? 'added by you' : origin === 'calc' ? 'calculated' : 'Apple Health'}</span>
+      <div class="right"><span class="origin">${origin === 'manual' ? 'added by you' : origin === 'calc' ? 'calculated' : origin === 'csv' ? 'CSV import' : 'Apple Health'}</span>
         ${m.derived ? '' : `<button class="link-btn" data-act="toggle">${hidden ? 'Unhide' : 'Hide'}</button>`}
         ${origin === 'manual' ? '<button class="icon-btn" data-act="delete" title="Delete" aria-label="Delete">✕</button>' : ''}</div>`);
     li.querySelector('[data-act="toggle"]')?.addEventListener('click', () => setHidden([{ date, metric: k }], !hidden));
@@ -2116,6 +2127,8 @@ const PAGES = {
   insights: { path: '/insights', title: 'Insights', eyebrow: 'Dashboard' },
   profile: { path: '/profile', title: 'Profile', eyebrow: 'You' },
   journal: { path: '/journal', title: 'Goals & journal', eyebrow: 'You' },
+  explore: { path: '/explore', title: 'Explore', eyebrow: 'Dashboard' },
+  records: { path: '/records', title: 'Records', eyebrow: 'Dashboard' },
   activity: { path: '/activity', title: 'Activity', eyebrow: 'Health' },
   heart: { path: '/heart', title: 'Heart', eyebrow: 'Health' },
   sleep: { path: '/sleep', title: 'Sleep', eyebrow: 'Health' },
@@ -2155,7 +2168,9 @@ function showPage() {
   if (!meta?.range.last) return;
   const P = PAGES[page];
   $('#page-title').textContent = P.title;
-  $('#page-eyebrow').textContent = P.eyebrow;
+  const hour = new Date().getHours();
+  $('#page-eyebrow').textContent = page === 'home' ? (hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') : P.eyebrow;
+  applyLayout();
   document.title = page === 'home' ? 'Coach' : `${P.title} · Coach`;
   applyVisibility();
   for (const a of document.querySelectorAll('.nav-link')) {
@@ -2177,7 +2192,9 @@ function showPage() {
     renderCategorySummary();
     if (page === 'sleep') renderIgnoredNights();
     if (page === 'nutrition') renderNutrition();
-  } else if (page === 'home') { renderHome(); renderReadiness(); renderHomeInsights(); }
+  } else if (page === 'home') { renderHome(); renderReadiness(); renderHomeInsights(); renderDailyGoals(); }
+  else if (page === 'explore') renderExplore();
+  else if (page === 'records') renderRecords();
   else if (page === 'insights') renderInsights();
   else if (page === 'workouts') { renderWorkoutsPage(); renderConsistency(); }
   else if (page === 'strength' && strength) renderStrength();
@@ -2188,13 +2205,13 @@ function showPage() {
 function renderSidebar() {
   const has = cat => meta.metrics.some(m => m.category === cat);
   const groups = [
-    [null, [{ page: 'home', label: 'Overview', ico: true }, { page: 'insights', label: 'Insights', ico: true }]],
-    ['You', [{ page: 'profile', label: 'Profile', color: catColor('body') }, { page: 'journal', label: 'Goals & journal', ico: true }]],
+    [null, [{ page: 'home', label: 'Overview' }, { page: 'insights', label: 'Insights' }, { page: 'explore', label: 'Explore' }, { page: 'records', label: 'Records' }]],
+    ['You', [{ page: 'profile', label: 'Profile', color: catColor('body') }, { page: 'journal', label: 'Goals & journal' }]],
     ['Health', HEALTH_PAGES.filter(has).map(c => ({ page: c, label: PAGES[c].title, color: catColor(c), count: meta.metrics.filter(m => m.category === c).length }))],
     ['Training', [
-      { page: 'workouts', label: 'Workouts', ico: true, count: meta.workouts || '' },
+      { page: 'workouts', label: 'Workouts', count: meta.workouts || '' },
       { page: 'strength', label: 'Strength', color: 'var(--c-strength)' },
-      { page: 'reports', label: 'Monthly report', ico: true },
+      { page: 'reports', label: 'Monthly report' },
     ]],
   ];
   const nav = $('#sidebar');
@@ -2205,7 +2222,8 @@ function renderSidebar() {
       const a = el('a', { className: 'nav-link', href: PAGES[it.page].path });
       a.dataset.page = it.page;
       a.dataset.link = '';
-      a.innerHTML = `${it.color ? `<span class="dot" style="background:${it.color}"></span>` : '<span class="ico"></span>'}<span></span>${it.count ? `<span class="count">${it.count}</span>` : ''}`;
+      if (it.color) a.style.setProperty('--k', it.color);
+      a.innerHTML = `${navIcon(it.page)}<span></span>${it.count ? `<span class="count">${it.count}</span>` : ''}`;
       a.children[1].textContent = it.label;
       nav.append(a);
     }
@@ -2223,6 +2241,8 @@ function renderStatus() {
 async function loadRange() {
   const b = bounds();
   document.querySelectorAll('#ranges button').forEach(x => x.setAttribute('aria-selected', x.dataset.range === range));
+  $('#custom-range').hidden = range !== 'custom';
+  if (range === 'custom') { $('#cr-from').value = b.from; $('#cr-to').value = b.to; }
   $('#period').textContent = `${fmtDay(b.from, { month: 'short', day: 'numeric', year: 'numeric' })} – ${fmtDay(b.to, { month: 'short', day: 'numeric', year: 'numeric' })}`;
   const [{ series: all }, ws] = await Promise.all([
     api(`/api/daily?from=${b.prevFrom || b.from}&to=${b.to}`),
@@ -2247,6 +2267,7 @@ async function load() {
   $('#dash').hidden = !hasData;
   if (!hasData) return;
   allWorkouts = null; insightsCache = null; // recomputed from the fresh data
+  resetPageCaches();
   renderSidebar();
   await Promise.all([loadProfile(), meta.lastHevy ? loadReport() : null]);
   await loadRange();
@@ -2256,19 +2277,28 @@ async function load() {
 }
 
 // ---------- interactions ----------
-$('#ranges').addEventListener('click', e => {
-  const r = e.target.closest('button')?.dataset.range;
-  if (!r || r === range) return;
+function setRange(r) {
+  if (!r || r === range || !meta?.range.last) return;
   range = r;
   store.set('range', range);
   loadRange();
+}
+$('#ranges').addEventListener('click', e => setRange(e.target.closest('button')?.dataset.range));
+$('#custom-range').addEventListener('submit', e => {
+  e.preventDefault();
+  store.set('customFrom', $('#cr-from').value);
+  store.set('customTo', $('#cr-to').value);
+  loadRange();
 });
+
+// Charts are sized and coloured when drawn, so redraw after the look changes
+addEventListener('appearance', () => requestAnimationFrame(showPage));
 
 let resizeT;
 addEventListener('resize', () => {
   clearTimeout(resizeT);
   resizeT = setTimeout(() => {
-    if (meta?.range.last) renderFocus();
+    if (meta?.range.last) HEALTH_PAGES.includes(page) ? renderFocus() : ['explore', 'home'].includes(page) && showPage();
     if (strength) drawRadar($('#radar'), strength.muscles.cur, strength.muscles.prev);
     if ($('#workout-dialog').open && workoutSeries.length) { drawLanes(); wdMap?.invalidateSize(); }
   }, 120);
@@ -2376,9 +2406,10 @@ function setProgress(pct, text) {
 }
 
 function summarizeImport(s) {
-  return s.kind === 'hevy'
-    ? `${s.sessions} Hevy sessions, ${s.sets.toLocaleString()} sets`
-    : `${s.records.toLocaleString()} records → ${s.days} days, ${s.workouts} workouts`;
+  if (s.kind === 'hevy') return `${s.sessions} ${s.app || 'Hevy'} sessions, ${s.sets.toLocaleString()} sets`;
+  if (s.kind === 'activity') return s.merged ? `${s.type} merged with an existing workout` : `${s.type} added`;
+  if (s.kind === 'csv') return `${s.values.toLocaleString()} values across ${s.days} days`;
+  return `${s.records.toLocaleString()} records → ${s.days} days, ${s.workouts} workouts`;
 }
 
 function uploadOne(file, onProgress) {
@@ -2458,25 +2489,35 @@ async function loadSummary() {
 $('#btn-claude').addEventListener('click', () => { claudeDlg.showModal(); loadSummary(); });
 $('#claude-days').addEventListener('change', loadSummary);
 
-const COACH_PROMPT = `You are my personal health and fitness coach. Below is a log exported from my Apple Health data (Markdown tables; definitions are at the top, my goals and journal notes are included).
-
-Please:
+const PREAMBLE = 'You are my personal health and fitness coach. Below is a log exported from my health data (Markdown tables; definitions are at the top, my goals and journal notes are included).';
+const PROMPTS = {
+  checkin: ['General check-in', `Please:
 1. Summarise how I'm trending over the last 30 and 90 days compared with before.
 2. Point out anything notable or concerning — sleep, recovery (resting HR, HRV), activity consistency, body composition.
 3. Relate it to my goals and journal notes.
-4. Suggest 2–3 concrete focus areas for the next two weeks.
-Ask me questions if anything is ambiguous rather than guessing.
-
----
-
-`;
+4. Suggest 2–3 concrete focus areas for the next two weeks.`],
+  week: ['Weekly review', `Review my last 7 days against my usual. What went well, what slipped, and what is the one change that would matter most next week?`],
+  plan: ['Plan my next training week', `Plan my next 7 days of training from my recent volume, muscle split, records, readiness and goals. Give days, exercises, sets, reps and target loads, and say when to back off.`],
+  sleep: ['Improve my sleep', `Analyse my sleep: duration, stages, consistency, and how training, weekdays and journal events affect it. Suggest a few experiments I can run for two weeks and how to judge them.`],
+  body: ['Body composition & nutrition', `Look at my weight and body composition trend, calories, protein and energy burn. Am I on track for my goals? Suggest realistic daily targets and say what data is too thin to rely on.`],
+  none: ['No prompt (data only)', ''],
+};
+const coachPrompt = () => {
+  const [, ask] = PROMPTS[$('#claude-prompt').value] || PROMPTS.checkin;
+  return ask ? `${PREAMBLE}\n\n${ask}\nAsk me questions if anything is ambiguous rather than guessing.\n\n---\n\n` : '';
+};
+$('#claude-prompt').innerHTML = Object.entries(PROMPTS).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('');
 async function copy(text, msg) {
   await navigator.clipboard.writeText(text);
   toast(msg);
 }
 $('#copy-md').addEventListener('click', () => copy(markdown, 'Summary copied'));
-$('#copy-prompt').addEventListener('click', () => copy(COACH_PROMPT + markdown, 'Copied with coach prompt'));
+$('#copy-prompt').addEventListener('click', () => copy(coachPrompt() + markdown, 'Copied with coach prompt'));
 
+export { $, el, esc, api, svg, fmtNum, fmtDay, addDays, showTip, hideTip, toast, store, meta, page, range, PAGES, navigate, setRange, setFocus, showPage, openWorkout, niceTicks, catColor, loadRange };
+
+initShell();
+initPages();
 load().catch(e => {
   const offline = location.protocol === 'file:' || e instanceof TypeError;
   $('#status').textContent = offline ? 'Server not running. Run “npm start”, then open http://localhost:4242' : `Error: ${e.message}`;

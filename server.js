@@ -12,6 +12,8 @@ import { computeInsights } from './lib/insights.js';
 import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hevy.js';
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
+import { buildCalendar } from './lib/calendar.js';
+import { goalProgress, setDailyGoals, records } from './lib/records.js';
 import { buildMarkdown, buildDailyCsv, buildWorkoutsCsv, buildStrengthCsv, writeExports, EXPORT_DIR } from './lib/exporter.js';
 
 const PORT = Number(process.env.PORT || 4242);
@@ -41,6 +43,16 @@ async function readJson(req, limit = 256 << 20) {
   return text ? JSON.parse(text) : {};
 }
 
+// The dashboard has no login, so make sure only this Mac's own pages can use it:
+// a foreign Host header means DNS rebinding, a foreign Origin means another website is posting to us.
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+function isTrustedRequest(req) {
+  if (!LOCAL_HOST.test(req.headers.host || '')) return false;
+  const origin = req.headers.origin;
+  return !origin || LOCAL_HOST.test(origin.replace(/^https?:\/\//, ''));
+}
+
+const syncToken = (req, url) => req.headers.authorization?.replace(/^Bearer\s+/i, '') || req.headers['x-sync-token'] || url.searchParams.get('token');
 const isLoopback = addr => addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 
 function refreshExports() {
@@ -211,6 +223,26 @@ async function handleApi(req, res, url) {
     return send(res, 200, { ok: true });
   }
 
+  if (p === '/api/daily-goals') {
+    if (req.method === 'PUT') {
+      setDailyGoals((await readJson(req)).goals);
+      refreshExports();
+    }
+    return send(res, 200, goalProgress());
+  }
+  if (p === '/api/records') return send(res, 200, records());
+  if (p === '/api/export/workouts.ics') return send(res, 200, buildCalendar(), 'text/calendar; charset=utf-8', { 'Content-Disposition': 'attachment; filename="coach-workouts.ics"' });
+  if (p === '/api/export/backup.db') {
+    // VACUUM INTO writes a consistent single-file copy even while the database is in use
+    const file = path.join(DATA_DIR, `backup-${Date.now()}.db`);
+    db.prepare('VACUUM INTO ?').run(file);
+    try {
+      return send(res, 200, fs.readFileSync(file), 'application/vnd.sqlite3', { 'Content-Disposition': `attachment; filename="coach-backup-${new Date().toLocaleDateString('sv')}.db"` });
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  }
+
   if (p === '/api/readiness') return send(res, 200, readinessSeries(q.from, q.to));
   if (p === '/api/insights') return send(res, 200, computeInsights());
   if (p === '/api/sleep/ignored') return send(res, 200, ignoredNights());
@@ -315,9 +347,9 @@ const server = http.createServer(async (req, res) => {
   try {
     // When exposed on the LAN (for phone sync), only the ingest endpoint is reachable from other devices.
     if (!isLoopback(req.socket.remoteAddress)) {
-      const token = req.headers.authorization?.replace(/^Bearer\s+/i, '') || req.headers['x-sync-token'] || url.searchParams.get('token');
-      if (url.pathname !== '/api/ingest' || !SYNC_TOKEN || token !== SYNC_TOKEN) return send(res, 403, { error: 'Forbidden' });
+      if (url.pathname !== '/api/ingest' || !SYNC_TOKEN || syncToken(req, url) !== SYNC_TOKEN) return send(res, 403, { error: 'Forbidden' });
     }
+    else if (!isTrustedRequest(req) && !(url.pathname === '/api/ingest' && SYNC_TOKEN && syncToken(req, url) === SYNC_TOKEN)) return send(res, 403, { error: 'Forbidden' });
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
 
     // Page URLs like /workouts or /strength are handled by the app's router, so they all get index.html
