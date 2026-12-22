@@ -2472,12 +2472,12 @@ async function pollOne(onProgress) {
     if (s.state === 'running') {
       const pct = s.total ? 40 + (s.bytes / s.total) * 58 : 60;
       onProgress(pct, `Reading health records… ${(s.records || 0).toLocaleString()}`);
-      await new Promise(r => setTimeout(r, 600));
+      await new Promise(r => setTimeout(r, 100));
       continue;
     }
     if (s.state === 'error') throw new Error(s.error);
     if (s.state === 'done') return s;
-    await new Promise(r => setTimeout(r, 300));
+    await new Promise(r => setTimeout(r, 100));
   }
 }
 
