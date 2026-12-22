@@ -12,6 +12,7 @@ import { computeInsights } from './lib/insights.js';
 import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hevy.js';
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
+import { trainingLoad } from './lib/load.js';
 import { buildCalendar } from './lib/calendar.js';
 import { goalProgress, setDailyGoals, records } from './lib/records.js';
 import { buildMarkdown, buildDailyCsv, buildWorkoutsCsv, buildStrengthCsv, writeExports, EXPORT_DIR } from './lib/exporter.js';
@@ -230,6 +231,7 @@ async function handleApi(req, res, url) {
     }
     return send(res, 200, goalProgress());
   }
+  if (p === '/api/load') return send(res, 200, trainingLoad(q.from, q.to));
   if (p === '/api/records') return send(res, 200, records());
   if (p === '/api/export/workouts.ics') return send(res, 200, buildCalendar(), 'text/calendar; charset=utf-8', { 'Content-Disposition': 'attachment; filename="coach-workouts.ics"' });
   if (p === '/api/export/backup.db') {

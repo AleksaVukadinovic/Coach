@@ -19,6 +19,7 @@ To try it on made-up data first, run `npm run demo` and open http://localhost:43
 ## What's in it
 
 - **Overview** with daily goal rings and streaks, readiness, highlights and insights. Use **Customise overview** to choose sections and cards.
+- **Training load** on Workouts compares your last 7 days with your usual week, and **journal entries** are shaded on charts.
 - **Explore**: compare any two metrics (same day or next day), see the strongest relationships, and view a year of one metric as a heatmap.
 - **Records**: lifetime milestones, best days and weeks, workout records and goal streaks.
 - **Ranges**: 7D, 30D, 90D, 6M, year to date, 1Y, all, or a custom range.
@@ -116,6 +117,14 @@ Its tools read your summary, daily values, workouts, exercise history, records a
 ### Calendar and backup
 
 Under **For Claude** you can download your workouts as a calendar file (`.ics`) and a copy of the whole database. To restore, stop Coach, delete `data/health.db-wal` and `data/health.db-shm`, and replace `data/health.db` with the backup.
+
+## Tests
+
+```bash
+npm test
+```
+
+They use throwaway databases in your temp folder, never `data/`.
 
 ## How values are computed
 

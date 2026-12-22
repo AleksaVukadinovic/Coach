@@ -104,3 +104,17 @@ dialog#cmd-dialog { padding: 0; width: min(560px, calc(100vw - 32px)); margin-to
   .range-box .seg button { flex: none; padding: 5px 10px; }
   .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Journal periods on charts */
+.event-band { fill: var(--c-sleep); fill-opacity: .11; }
+.tooltip .tt-note { margin-top: 4px; opacity: .8; }
+
+/* Training load and session search */
+.load-now { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.load-status { font-size: 20px; font-weight: 600; }
+.load-status.good { color: var(--good); }
+.load-status.warn { color: var(--c-nutrition); }
+.load-status.bad { color: var(--bad); }
+.load-status.low { color: var(--c-strength); }
+.chart.short { height: 180px; }
+.search-box { margin-bottom: 10px; }

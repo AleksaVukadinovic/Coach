@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node --no-warnings server.js",
     "import": "node --no-warnings scripts/import.js",
+    "test": "node --no-warnings --test \"test/*.test.js\"",
     "demo": "node --no-warnings scripts/demo.js",
     "mcp": "node --no-warnings scripts/mcp.js"
   }

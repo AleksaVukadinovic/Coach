@@ -17,6 +17,7 @@ const store = {
 };
 
 let meta = null;
+let journal = []; // journal entries, shaded on charts
 let series = {}, prev = {}, workouts = [], prevWorkouts = [];
 let range = store.get('range', '30');
 let focus = store.get('focus', 'steps');
@@ -191,6 +192,15 @@ function drawChart(container, { layers, keys, unit, m, zeroBased, refLine }) {
   });
   root.append(axis);
 
+  // Shade the days (weeks, months) a journal entry touches, behind the data
+  const spanEnd = k => (unit === 'week' ? addDays(k, 6) : unit === 'month' ? addDays(addDays(k, 31).slice(0, 7) + '-01', -1) : k);
+  const events = keys.map(k => journal.filter(e => e.start <= spanEnd(k) && e.end >= k));
+  events.forEach((list, i) => {
+    // In weekly and monthly views a one-off note would shade almost everything, so only mark longer periods there
+    if (!list.some(e => unit === 'day' || daysBetween(e.start, e.end) > 2)) return;
+    root.append(svg('rect', { class: 'event-band', x: pad.l + band * i, y: pad.t, width: band, height: ih }));
+  });
+
   const barW = Math.max(2, Math.min(28, band - 2));
   const base = new Array(keys.length).fill(0);
   layers.forEach((l, li) => {
@@ -260,7 +270,8 @@ function drawChart(container, { layers, keys, unit, m, zeroBased, refLine }) {
       ? vals.map(([l, v]) => `<div class="tt-row"><span>${l.label}</span><b>${fmtNum(v, m.decimals)} ${m.unit}</b></div>`).join('')
       : '<div>No data</div>';
     const total = stacks.length > 1 ? stacks.reduce((s, l) => s + (maps[layers.indexOf(l)].get(k) || 0), 0) : null;
-    showTip(r.left + X(i) * (r.width / W), r.top + pad.t, `<div class="tt-date">${label}${unit !== 'day' ? ' · daily avg' : ''}</div>${rows}${total ? `<div class="tt-row"><span>Total</span><b>${fmtNum(total, m.decimals)} ${m.unit}</b></div>` : ''}`);
+    const notes = events[i].slice(0, 3).map(e => `<div class="tt-note">● ${esc([e.tag, e.text.length > 40 ? `${e.text.slice(0, 40)}…` : e.text].filter(Boolean).join(': '))}</div>`).join('');
+    showTip(r.left + X(i) * (r.width / W), r.top + pad.t, `<div class="tt-date">${label}${unit !== 'day' && !m.total ? ' · daily avg' : ''}</div>${rows}${total ? `<div class="tt-row"><span>Total</span><b>${fmtNum(total, m.decimals)} ${m.unit}</b></div>` : ''}${notes}`);
   });
   hit.addEventListener('mouseleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); marker.setAttribute('visibility', 'hidden'); });
 }
@@ -949,7 +960,7 @@ function renderWorkoutsPage() {
   ].filter(l => l.pts.length);
   $('#wo-chart-sub').textContent = `minutes per ${unit}`;
   $('#wo-legend').innerHTML = layers.length > 1 ? layers.map(l => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join('') : '';
-  drawChart($('#wo-chart'), { layers, keys, unit, m: { label: 'Training time', unit: 'min', decimals: 0 }, zeroBased: true });
+  drawChart($('#wo-chart'), { layers, keys, unit, m: { label: 'Training time', unit: 'min', decimals: 0, total: true }, zeroBased: true });
 
   const totalMin = sum(list, w => w.duration_min);
   $('#workout-summary').textContent = list.length ? `${list.length} sessions · ${(totalMin / 60).toFixed(1)} h` : '';
@@ -963,11 +974,36 @@ function renderWorkoutsPage() {
   if (types.size > 1) chip('All', workouts.length, null);
   for (const [t, n] of [...types].sort((a, b) => b[1] - a[1])) chip(t, n, t);
 
-  const ul = $('#workout-list');
-  ul.innerHTML = list.length ? '' : '<li class="muted">No workouts in this period.</li>';
-  for (const w of list.slice(0, 400)) ul.append(workoutItem(w));
-
+  renderSessionList(list);
   renderExerciseCards();
+}
+
+let sessionPool = [];
+function renderSessionList(list = sessionPool) {
+  sessionPool = list;
+  const words = $('#workout-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length ? list.filter(w => words.every(t => `${w.title || ''} ${w.type} ${w.source || ''}`.toLowerCase().includes(t))) : list;
+  const ul = $('#workout-list');
+  ul.innerHTML = found.length ? '' : `<li class="muted">${words.length ? 'No session matches. Try a longer period above.' : 'No workouts in this period.'}</li>`;
+  for (const w of found.slice(0, 400)) ul.append(workoutItem(w));
+}
+$('#workout-search').addEventListener('input', () => renderSessionList());
+
+async function renderTrainingLoad() {
+  const b = bounds();
+  const { series: points, current } = await api(`/api/load?from=${b.from}&to=${b.to}`);
+  $('#load-card').hidden = !current;
+  if (!current) return;
+  const status = $('#load-status');
+  status.textContent = current.label;
+  status.className = `load-status ${current.ratio > 1.5 ? 'bad' : current.ratio > 1.3 ? 'warn' : current.ratio < 0.8 ? 'low' : 'good'}`;
+  $('#load-note').textContent = `${current.note} Last 7 days: ${fmtNum(current.week)} vs a usual ${fmtNum(current.usual)} (${current.ratio.toFixed(2)}×).`;
+  const layers = [
+    { key: 'week', label: 'Last 7 days', color: 'var(--c-strength)', kind: 'line', bridge: true, pts: points.map(p => [p[0], p[1]]) },
+    { key: 'usual', label: 'Usual week (28 days)', color: 'var(--text-3)', kind: 'line', thin: true, dashed: true, bridge: true, pts: points.map(p => [p[0], p[2]]) },
+  ];
+  $('#load-legend').innerHTML = layers.map(l => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join('');
+  drawChart($('#load-chart'), { layers, keys: points.map(p => p[0]), unit: 'day', m: { label: 'Training load', unit: '', decimals: 0 }, zeroBased: true });
 }
 
 // Exercise cards at the bottom of the workouts page, most sets first, for the selected period
@@ -1365,7 +1401,8 @@ function moveMapMarker(t) {
 }
 
 async function renderJournal() {
-  const entries = await api('/api/journal?limit=200');
+  journal = await api('/api/journal?limit=5000');
+  const entries = journal.slice(0, 200);
   const list = $('#journal-list');
   list.innerHTML = entries.length ? '' : '<li class="muted">Notes give Claude context the numbers can’t: illness, stress, travel.</li>';
   const short = d => fmtDay(d, { month: 'short', day: 'numeric', year: '2-digit' });
@@ -2196,7 +2233,7 @@ function showPage() {
   else if (page === 'explore') renderExplore();
   else if (page === 'records') renderRecords();
   else if (page === 'insights') renderInsights();
-  else if (page === 'workouts') { renderWorkoutsPage(); renderConsistency(); }
+  else if (page === 'workouts') { renderWorkoutsPage(); renderConsistency(); renderTrainingLoad(); }
   else if (page === 'strength' && strength) renderStrength();
   else if (page === 'reports' && report) renderReport();
   else if (page === 'profile' && profile) renderProfileCharts();
@@ -2244,10 +2281,12 @@ async function loadRange() {
   $('#custom-range').hidden = range !== 'custom';
   if (range === 'custom') { $('#cr-from').value = b.from; $('#cr-to').value = b.to; }
   $('#period').textContent = `${fmtDay(b.from, { month: 'short', day: 'numeric', year: 'numeric' })} – ${fmtDay(b.to, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-  const [{ series: all }, ws] = await Promise.all([
+  const [{ series: all }, ws, entries] = await Promise.all([
     api(`/api/daily?from=${b.prevFrom || b.from}&to=${b.to}`),
     api(`/api/workouts?from=${b.prevFrom || b.from}&to=${b.to}`),
+    api('/api/journal?limit=5000'),
   ]);
+  journal = entries;
   series = {}; prev = {};
   for (const [k, pts] of Object.entries(all)) {
     series[k] = pts.filter(p => p[0] >= b.from);

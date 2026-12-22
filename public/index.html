@@ -241,6 +241,13 @@
       <!-- Workouts -->
       <div data-pages="workouts">
         <div class="stats block" id="wo-stats"></div>
+        <section class="card block" id="load-card" hidden>
+          <div class="card-head"><h3>Training load</h3><span class="muted small">minutes weighted by heart-rate intensity</span></div>
+          <div class="load-now"><span class="load-status" id="load-status"></span><span class="muted small" id="load-note"></span></div>
+          <div class="legend" id="load-legend"></div>
+          <div class="chart short" id="load-chart"></div>
+          <p class="muted tiny">A guide to how quickly your training is changing, not a prediction of injury.</p>
+        </section>
         <section class="card block" id="consistency-card">
           <div class="card-head">
             <h3>Consistency</h3>
@@ -269,6 +276,7 @@
         </section>
         <section class="card block" id="workouts-card">
           <div class="card-head"><h3>Sessions</h3><span class="muted" id="workout-summary"></span></div>
+          <input type="text" id="workout-search" class="search-box" placeholder="Search these sessions by name, type or app" aria-label="Search sessions" autocomplete="off">
           <div id="workout-mix" class="chips filters"></div>
           <ul class="list" id="workout-list"></ul>
         </section>
