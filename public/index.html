@@ -33,6 +33,7 @@
       <ol>
         <li><b>iPhone (Apple Health):</b> Health → profile picture → <b>Export All Health Data</b> → save <code>export.zip</code>.</li>
         <li><b>Android (Google Fit):</b> <a href="https://takeout.google.com" target="_blank" rel="noopener">Google Takeout</a> → select <b>Fit</b> → download the <code>takeout-*.zip</code>.</li>
+        <li><b>Garmin:</b> click Import above to connect Garmin Connect, or drop Garmin’s export zip.</li>
         <li>Drop the zip below. Everything stays on this machine.</li>
       </ol>
       <button class="btn primary" id="btn-import-empty">Choose export file</button>
@@ -372,7 +373,7 @@
   <dialog id="import-dialog">
     <form method="dialog" class="dlg-head"><h3>Import health data</h3><button class="icon-btn" aria-label="Close">✕</button></form>
     <label class="drop" id="drop">
-      <input type="file" id="file" accept=".zip,.xml,.csv,.gpx,.tcx" multiple hidden>
+      <input type="file" id="file" accept=".zip,.xml,.csv,.gpx,.tcx,.fit" multiple hidden>
       <span class="drop-title">Drop health exports, workout files or CSVs here</span>
       <span class="muted">or click to choose — you can upload multiple files at once</span>
     </label>
@@ -380,9 +381,23 @@
     <p class="muted small"><b>Apple Health:</b> on iPhone, Health → profile picture → Export All Health Data.<br>
       <b>Google Fit (Android):</b> Google Takeout → select Fit → drop <code>takeout-*.zip</code> or <code>Daily activity metrics.csv</code>.<br>
       <b>Hevy or Strong (exercises &amp; sets):</b> export your workouts as CSV from the app’s settings.<br>
-      <b>Garmin, Strava, Komoot…:</b> drop <code>.gpx</code> or <code>.tcx</code> activity files.<br>
+      <b>Garmin:</b> connect below, or drop the zip from Garmin’s <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noopener">Export Your Data</a> page.<br>
+      <b>Strava, Komoot, any device:</b> drop <code>.gpx</code>, <code>.tcx</code> or <code>.fit</code> activity files.<br>
       <b>Anything else:</b> a CSV with a <code>date</code> column and columns such as <code>steps</code>, <code>weight [lb]</code> or <code>Resting heart rate</code>.<br>
       Re-importing any of these is safe: nothing is duplicated.</p>
+    <section class="garmin" id="garmin" aria-labelledby="garmin-title">
+      <h4 id="garmin-title">Garmin Connect</h4>
+      <p class="muted small" id="garmin-status" role="status"></p>
+      <form id="garmin-form" hidden>
+        <p class="muted small">Create a key on Garmin’s <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Personal API Key page</a>, then paste it here. It stays on this machine.</p>
+        <div class="garmin-row"><input type="password" id="garmin-key" placeholder="Garmin API key" aria-label="Garmin API key" autocomplete="off" required><button class="btn primary" id="garmin-connect">Connect</button></div>
+      </form>
+      <div class="garmin-row" id="garmin-actions" hidden>
+        <button class="btn primary" id="garmin-sync">Sync now</button>
+        <button class="btn ghost" id="garmin-newkey">Replace key</button>
+        <button class="btn ghost" id="garmin-disconnect">Disconnect</button>
+      </div>
+    </section>
   </dialog>
 
   <dialog id="claude-dialog" class="wide">

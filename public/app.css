@@ -200,7 +200,7 @@ main { max-width: 1260px; margin: 0 auto; padding: 20px 16px 64px; }
 .chip { background: var(--surface-2); color: var(--text-2); border-radius: 99px; padding: 3px 10px; font-size: 12px; }
 .chip b { color: var(--text); font-weight: 600; }
 
-textarea, input[type=text], input[type=date], select {
+textarea, input[type=text], input[type=password], input[type=date], select {
   width: 100%; font: inherit; color: var(--text); background: var(--bg);
   border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; outline: none;
 }

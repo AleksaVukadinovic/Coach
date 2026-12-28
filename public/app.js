@@ -2270,8 +2270,8 @@ function renderSidebar() {
 function renderStatus() {
   const parts = [];
   if (meta.range.days) parts.push(`${meta.range.days.toLocaleString()} days of data`);
-  const last = [meta.lastSync, meta.lastExport].filter(Boolean).sort((a, b) => b.at.localeCompare(a.at))[0];
-  if (last) parts.push(`updated ${ago(last.at)}${meta.lastSync === last ? ' via sync' : ''}`);
+  const last = [meta.lastSync, meta.lastGarmin, meta.lastExport].filter(Boolean).sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (last) parts.push(`updated ${ago(last.at)}${meta.lastSync === last ? ' via sync' : meta.lastGarmin === last ? ' from Garmin' : ''}`);
   $('#status').textContent = parts.join(' · ') || 'No data yet';
 }
 
@@ -2420,7 +2420,7 @@ resetJournalForm();
 
 // import
 const importDlg = $('#import-dialog');
-const openImport = () => { $('#progress').hidden = true; importDlg.showModal(); };
+const openImport = () => { $('#progress').hidden = true; importDlg.showModal(); $('#garmin-form').dataset.open = ''; loadGarmin(); };
 $('#btn-import').addEventListener('click', openImport);
 $('#btn-import-empty').addEventListener('click', openImport);
 $('#file').addEventListener('change', e => {
@@ -2437,6 +2437,52 @@ addEventListener('drop', e => {
   const files = e.dataTransfer?.files;
   if (files?.length && !importDlg.open) { openImport(); uploadFiles(files); }
 });
+
+// Garmin Connect: shows the connection and follows a running sync
+const GARMIN_STEPS = { daily: 'daily summaries', steps: 'steps', sleep: 'sleep', hrv: 'HRV', stress: 'stress', battery: 'Body Battery', vo2: 'VO₂ max', weight: 'weight', activities: 'activities', recordings: 'heart rate and routes' };
+let garminTimer = null, garminWasRunning = false;
+function showGarmin(g) {
+  const replacing = $('#garmin-form').dataset.open === '1';
+  $('#garmin-form').hidden = g.connected && !replacing;
+  $('#garmin-actions').hidden = !g.connected || replacing;
+  $('#garmin-sync').disabled = $('#garmin-disconnect').disabled = g.running;
+  let text = '';
+  if (g.running) {
+    const p = g.progress;
+    text = `Syncing ${GARMIN_STEPS[p?.step] || ''}${p?.of ? ` ${p.at} of ${p.of}` : ''}… ${(p?.values || 0).toLocaleString()} values, ${p?.workouts || 0} workouts so far. The first sync can take several minutes.`;
+  } else if (g.connected) {
+    text = g.error ? `Last sync failed: ${g.error}` : g.lastSync ? `Connected. Synced ${ago(g.lastSync)}, and again every 3 hours while Coach is running.` : 'Connected.';
+    if (!g.error && g.result?.waiting) text += ` Heart rate and routes for ${g.result.waiting} older activities follow in the next syncs.`;
+    if (!g.error && g.result?.warnings.length) text += ` Some data couldn’t be read (${g.result.warnings.slice(0, 3).join('; ')}).`;
+  }
+  $('#garmin-status').textContent = text;
+  clearTimeout(garminTimer);
+  if (g.running) garminTimer = setTimeout(loadGarmin, 1000);
+  else if (garminWasRunning) load();
+  garminWasRunning = g.running;
+}
+async function garminRequest(method, body) {
+  try {
+    const r = await fetch('/api/garmin', { method, body: body && JSON.stringify(body) });
+    const g = await r.json();
+    if (!r.ok) throw new Error(g.error);
+    if (method === 'PUT') { $('#garmin-key').value = ''; $('#garmin-form').dataset.open = ''; }
+    showGarmin(g);
+  } catch (e) {
+    $('#garmin-status').textContent = e.message;
+  }
+}
+const loadGarmin = () => garminRequest('GET');
+$('#garmin-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('#garmin-connect').disabled = true;
+  $('#garmin-status').textContent = 'Checking the key with Garmin…';
+  await garminRequest('PUT', { key: $('#garmin-key').value });
+  $('#garmin-connect').disabled = false;
+});
+$('#garmin-sync').addEventListener('click', () => garminRequest('POST'));
+$('#garmin-disconnect').addEventListener('click', () => garminRequest('DELETE'));
+$('#garmin-newkey').addEventListener('click', () => { $('#garmin-form').dataset.open = '1'; loadGarmin().then(() => $('#garmin-key').focus()); });
 
 function setProgress(pct, text) {
   $('#progress').hidden = false;

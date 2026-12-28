@@ -12,6 +12,7 @@ import { computeInsights } from './lib/insights.js';
 import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hevy.js';
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
+import { garminStatus, connectGarmin, disconnectGarmin, runGarminSync } from './lib/garminSync.js';
 import { trainingLoad } from './lib/load.js';
 import { buildCalendar } from './lib/calendar.js';
 import { goalProgress, setDailyGoals, records } from './lib/records.js';
@@ -60,6 +61,9 @@ function refreshExports() {
   try { writeExports(); } catch (e) { console.error('Export refresh failed:', e); }
 }
 
+const GARMIN_EVERY_MS = 3 * 3600e3;
+const syncGarminNow = () => { runGarminSync(refreshExports); };
+
 function meta() {
   const range = db.prepare('SELECT MIN(date) first, MAX(date) last, COUNT(DISTINCT date) days FROM daily').get();
   const present = new Set(db.prepare('SELECT DISTINCT metric FROM daily').all().map(r => r.metric));
@@ -72,6 +76,7 @@ function meta() {
     lastExport: last('export'),
     lastSync: last('sync'),
     lastHevy: last('hevy'),
+    lastGarmin: last('garmin'),
     exportDir: EXPORT_DIR,
     info: INFO, // ⓘ tooltip text per metric key
     syncProtected: !!SYNC_TOKEN,
@@ -131,6 +136,13 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/import/status') return send(res, 200, importState);
+
+  if (p === '/api/garmin') {
+    if (req.method === 'PUT') { await connectGarmin((await readJson(req, 1e5)).key); syncGarminNow(); }
+    else if (req.method === 'POST') syncGarminNow();
+    else if (req.method === 'DELETE') disconnectGarmin();
+    return send(res, 200, garminStatus());
+  }
 
   if (p === '/api/ingest' && req.method === 'POST') {
     const result = ingestHealthAutoExport(await readJson(req));
@@ -368,6 +380,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   refreshExports();
+  syncGarminNow();
+  setInterval(syncGarminNow, GARMIN_EVERY_MS).unref();
   console.log(`Coach running at http://localhost:${PORT}`);
   console.log(`Data: ${DATA_DIR}`);
   if (HOST !== '127.0.0.1') console.log(`Phone sync endpoint: http://<this-mac-ip>:${PORT}/api/ingest ${SYNC_TOKEN ? '(token required)' : '(disabled: set SYNC_TOKEN)'}`);

@@ -53,6 +53,21 @@ Hevy only sends Apple Health a summary of each workout: its title, duration and 
 
 Each Hevy session is matched to its Apple Health workout by start time, within 10 minutes. Click any workout to see its heart-rate trace, and, for strength sessions, its exercises, sets, RPE, volume and estimated 1RM. Re-export and re-import whenever you like.
 
+### Garmin
+
+**Automatic (recommended).** Coach reads your data through Garmin's official [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api/), which is read-only.
+
+1. On the Garmin Connect website, open [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) and create a key.
+2. In Coach click **Import**, paste it under **Garmin Connect** and click **Connect**.
+
+The first sync goes back through your whole history and can take several minutes. After that Coach syncs when it starts and every 3 hours while it runs. Keys last 30 days to a year, depending on what you chose; use **Replace key** when yours runs out. The key is stored in `data/garmin-key`, separately from the database, so backups don't contain it.
+
+**From a file.** Request your archive on Garmin's [Export Your Data](https://www.garmin.com/account/datamanagement/) page and drop the zip on **Import**. This covers everything below except overnight HRV, which Coach doesn't read from the zip.
+
+You get steps, distance, energy, intensity minutes, floors, resting heart rate, sleep stages, stress, Body Battery, VO₂ max, weight and activities with heart rate and route.
+
+If you also use Apple Health, the two are combined: totals such as steps use the larger number, Garmin fills in other values only on days that have none, and an activity recorded by both appears once. Garmin's HRV (RMSSD) is a different measure from Apple's (SDNN), so it's a separate metric. Readiness uses it when there's no Apple HRV to score.
+
 ### Other sources
 
 Drop any of these on **Import** (or use `npm run import -- <file>`):
@@ -61,7 +76,7 @@ Drop any of these on **Import** (or use `npm run import -- <file>`):
 |---|---|
 | Google Fit (Android) | Google Takeout zip, or `Daily activity metrics.csv` |
 | Strong | The app's workout CSV export. Weights are read as kg unless the file says lb. |
-| Garmin, Strava, Komoot, Polar… | `.gpx` or `.tcx` activity files. One that matches an existing workout's start time adds its route and heart rate to it. |
+| Garmin, Strava, Komoot, Polar… | `.gpx`, `.tcx` or `.fit` activity files. One that matches an existing workout's start time adds its route and heart rate to it. |
 | Anything else | A CSV whose first column is `date` (`YYYY-MM-DD`) and whose other columns are named after metrics, with optional units: `weight [lb]`, `steps`, `Resting heart rate`. Coach's own `daily.csv` works. |
 
 ### 2. Live sync (optional, automatic)
@@ -142,6 +157,7 @@ lib/metrics.js       metric catalogue (add new Apple Health types here)
 lib/importExport.js  streaming export.zip / export.xml importer
 lib/ingest.js        Health Auto Export JSON receiver
 lib/runImport.js     picks the importer for a file (also strong.js, csvImport.js, activityFile.js)
+lib/garminSync.js    Garmin Connect sync (garmin.js reads its JSON and export zip, fit.js its recordings)
 lib/records.js       daily goals, streaks, records
 lib/aggregate.js     samples → daily values
 lib/exporter.js      Markdown / CSV generation

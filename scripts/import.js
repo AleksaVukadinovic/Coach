@@ -1,10 +1,10 @@
-// Usage: npm run import -- ~/Downloads/export.zip   (Apple Health, Google Fit Takeout, or Hevy CSV)
+// Usage: npm run import -- ~/Downloads/export.zip   (Apple Health, Google Fit Takeout, Garmin export, or Hevy CSV)
 import { runImport } from '../lib/runImport.js';
 import { writeExports, EXPORT_DIR } from '../lib/exporter.js';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('Usage: npm run import -- <export.zip | takeout.zip | workouts.csv (Hevy/Strong) | activity.gpx/.tcx | daily.csv>');
+  console.error('Usage: npm run import -- <export.zip | takeout.zip | garmin.zip | workouts.csv (Hevy/Strong) | activity.gpx/.tcx/.fit | daily.csv>');
   process.exit(1);
 }
 

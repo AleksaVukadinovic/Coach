@@ -46,7 +46,7 @@ const toggleDark = () => theme().set({ mode: document.documentElement.dataset.th
 
 // ---------- overview layout ----------
 const SECTIONS = [['goals', 'Daily goals'], ['readiness', 'Readiness'], ['insights', 'Insights'], ['highlights', 'Highlights'], ['month', 'This month'], ['body', 'Body'], ['workouts', 'Recent workouts'], ['records', 'Recent strength records']];
-export const DEFAULT_HIGHLIGHTS = ['steps', 'active_energy', 'exercise_min', 'sleep_total', 'resting_hr', 'hrv', 'vo2max', 'calories_in'];
+export const DEFAULT_HIGHLIGHTS = ['steps', 'active_energy', 'exercise_min', 'sleep_total', 'resting_hr', 'hrv', 'hrv_rmssd', 'body_battery', 'vo2max', 'calories_in'];
 const readList = (key, fallback) => {
   try { return JSON.parse(store.get(key, 'null')) ?? fallback; } catch { return fallback; }
 };
