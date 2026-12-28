@@ -2,7 +2,7 @@
 
 A local dashboard for your Apple Health data. It keeps your full history in SQLite and writes an always-current Markdown digest plus CSVs you can hand to Claude to talk about your progress.
 
-No dependencies, no cloud: Node's built-in SQLite and a static frontend. Everything stays in `data/` on this machine (and that folder is git-ignored).
+No dependencies to run it, no cloud: Node's built-in SQLite and a static frontend. Everything stays in `data/` on this machine (and that folder is git-ignored).
 
 ## Run it
 
@@ -16,7 +16,21 @@ Then open http://localhost:4242.
 
 To try it on made-up data first, run `npm run demo` and open http://localhost:4343. It writes to `data-demo/` and never touches your own data.
 
-## On your phone
+## On your phone, without a computer
+
+`docs/` is Coach as an app that runs entirely on the phone: the same code, with its database in the browser's private storage. The website only delivers the app. Your health data is never uploaded, and it works offline.
+
+1. Once: on GitHub open **Settings → Pages**, choose the `main` branch and the `/docs` folder, and save.
+2. On the iPhone open `https://<your-github-name>.github.io/Coach/` in Safari, tap **Share → Add to Home Screen**, and open Coach from there. It needs iOS 17.4 or newer.
+3. In Health tap your profile picture → **Export All Health Data** → **Save to Files**, then import the zip in Coach.
+
+- The data is only on that phone, and deleting the app deletes it. Save a copy now and then with **More → For Claude → Database backup**.
+- To bring over what you have on a computer, import its database backup on the phone. The two don't sync afterwards.
+- Garmin Connect sync, Health Auto Export and the MCP server need the computer version. Garmin's export zip works on both.
+
+After changing code, rebuild with `npm install && npm run build:phone` and commit `docs/`. If the repository is renamed, set `APP_BASE` (default `/Coach`).
+
+## On your phone, through your computer
 
 Coach runs on your computer, and your phone opens it over your Wi-Fi.
 
@@ -102,7 +116,7 @@ The [Health Auto Export](https://apps.apple.com/app/health-auto-export-json-csv/
    ```bash
    HOST=0.0.0.0 SYNC_TOKEN=pick-a-long-secret npm start
    ```
-   With the token, other devices can only use the sync endpoint. To see the dashboard on a phone, pair it (see [On your phone](#on-your-phone)).
+   With the token, other devices can only use the sync endpoint. To see the dashboard on a phone, pair it (see [On your phone, through your computer](#on-your-phone-through-your-computer)).
 2. In Health Auto Export create a **REST API** automation:
    - URL: `http://<your-mac-local-ip>:4242/api/ingest`
    - Header: `Authorization: Bearer pick-a-long-secret`
@@ -168,6 +182,7 @@ They use throwaway databases in your temp folder, never `data/`.
 
 ```
 server.js            HTTP server + JSON API
+lib/api.js           the JSON API, shared by the server and the phone app
 lib/metrics.js       metric catalogue (add new Apple Health types here)
 lib/importExport.js  streaming export.zip / export.xml importer
 lib/ingest.js        Health Auto Export JSON receiver
@@ -179,6 +194,8 @@ lib/aggregate.js     samples → daily values
 lib/exporter.js      Markdown / CSV generation
 scripts/             command-line import, demo mode, MCP server
 public/              dashboard (vanilla JS, SVG charts)
+phone-app/           runs lib/ in the browser; build.js writes docs/
+docs/                the built phone app (don't edit)
 data/                your database and exports (git-ignored)
 ```
 

@@ -143,6 +143,13 @@ function showTip(x, y, html) {
   tooltip.style.left = Math.min(Math.max(x, w + 8), innerWidth - w - 8) + 'px';
   tooltip.style.top = Math.max(y, tooltip.offsetHeight + 20) + 'px';
 }
+// Downloads go through a link, which the phone app answers itself
+function download(href) {
+  const a = el('a', { href, download: '' });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
 const hideTip = () => (tooltip.hidden = true);
 
 /**
@@ -2177,15 +2184,17 @@ const PAGES = {
   strength: { path: '/strength', title: 'Strength', eyebrow: 'Training' },
   reports: { path: '/reports', title: 'Monthly report', eyebrow: 'Training' },
 };
+// The phone app (phone-app/) is served from a folder of its site
+const BASE = window.coachLocal?.base || '';
 const pageFromPath = p => {
-  const path = p.replace(/\/+$/, '') || '/';
+  const path = p.slice(BASE.length).replace(/\/+$/, '') || '/';
   return Object.keys(PAGES).find(k => PAGES[k].path === path) || 'home';
 };
 let page = pageFromPath(location.pathname);
 
 function navigate(path, { replace = false } = {}) {
-  if (path !== location.pathname) history[replace ? 'replaceState' : 'pushState']({}, '', path);
-  page = pageFromPath(path);
+  if (BASE + path !== location.pathname) history[replace ? 'replaceState' : 'pushState']({}, '', BASE + path);
+  page = pageFromPath(BASE + path);
   showPage();
   scrollTo({ top: 0 });
 }
@@ -2428,6 +2437,7 @@ const importDlg = $('#import-dialog');
 const openImport = () => { $('#progress').hidden = true; importDlg.showModal(); $('#garmin-form').dataset.open = ''; loadGarmin(); };
 $('#btn-import').addEventListener('click', openImport);
 $('#btn-import-empty').addEventListener('click', openImport);
+if (window.coachLocal) $('#file').removeAttribute('accept'); // iOS greys out .fit and .db files otherwise
 $('#file').addEventListener('change', e => {
   if (e.target.files.length) uploadFiles(e.target.files);
   e.target.value = '';
@@ -2496,13 +2506,25 @@ function setProgress(pct, text) {
 }
 
 function summarizeImport(s) {
+  if (s.kind === 'backup') return 'backup restored';
   if (s.kind === 'hevy') return `${s.sessions} ${s.app || 'Hevy'} sessions, ${s.sets.toLocaleString()} sets`;
   if (s.kind === 'activity') return s.merged ? `${s.type} merged with an existing workout` : `${s.type} added`;
   if (s.kind === 'csv') return `${s.values.toLocaleString()} values across ${s.days} days`;
   return `${s.records.toLocaleString()} records → ${s.days} days, ${s.workouts} workouts`;
 }
 
-function uploadOne(file, onProgress) {
+const showReading = (onProgress, s) => onProgress(s.total ? 40 + (s.bytes / s.total) * 58 : 60, `Reading health records… ${(s.records || 0).toLocaleString()}`);
+
+async function uploadOne(file, onProgress) {
+  if (window.coachLocal) {
+    onProgress(1, 'Reading…');
+    const result = await window.coachLocal.upload(file, s => showReading(onProgress, s), !!meta?.range.last);
+    if (result.kind === 'backup') { // the open database was swapped, so start again
+      location.reload();
+      await new Promise(() => {});
+    }
+    return result;
+  }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/import');
@@ -2521,8 +2543,7 @@ async function pollOne(onProgress) {
   while (true) {
     const s = await api('/api/import/status');
     if (s.state === 'running') {
-      const pct = s.total ? 40 + (s.bytes / s.total) * 58 : 60;
-      onProgress(pct, `Reading health records… ${(s.records || 0).toLocaleString()}`);
+      showReading(onProgress, s);
       await new Promise(r => setTimeout(r, 100));
       continue;
     }
@@ -2614,13 +2635,13 @@ async function copy(text, msg) {
 $('#copy-md').addEventListener('click', () => copy(markdown, 'Summary copied'));
 $('#copy-prompt').addEventListener('click', () => copy(coachPrompt() + markdown, 'Copied with coach prompt'));
 
-export { $, el, esc, api, svg, fmtNum, fmtDay, addDays, showTip, hideTip, toast, store, meta, page, range, PAGES, navigate, setRange, setFocus, showPage, openWorkout, niceTicks, catColor, loadRange };
+export { $, el, esc, api, download, svg, fmtNum, fmtDay, addDays, showTip, hideTip, toast, store, meta, page, range, PAGES, navigate, setRange, setFocus, showPage, openWorkout, niceTicks, catColor, loadRange };
 
 initShell();
 initPhone();
 initPages();
 load().catch(e => {
-  const offline = location.protocol === 'file:' || e instanceof TypeError;
+  const offline = !window.coachLocal && (location.protocol === 'file:' || e instanceof TypeError);
   $('#status').textContent = offline ? 'Server not running. Run “npm start”, then open http://localhost:4242' : `Error: ${e.message}`;
   $('#empty').hidden = false;
 });

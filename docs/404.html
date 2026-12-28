@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en" class="standalone">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://cdnjs.cloudflare.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Coach">
+  <link rel="manifest" href="/Coach/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/Coach/icon-180.png">
+  <title>Coach</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e34948'/><path d='M7 17h5l2-5 4 10 2-5h5' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <script src="/Coach/standalone.js" data-base="/Coach"></script>
+  <script src="/Coach/theme.js"></script>
+  <link rel="stylesheet" href="/Coach/app.css">
+  <link rel="stylesheet" href="/Coach/features.css">
+  <link rel="stylesheet" href="/Coach/themes.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 17h5l2-5 4 10 2-5h5" /></svg></span>
+      <div>
+        <h1>Coach</h1>
+        <p class="sub" id="status">Loading…</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="btn-search" type="button" aria-label="Search and commands"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span class="lbl-wide">Search</span> <kbd>⌘K</kbd></button>
+      <button class="btn ghost square" id="btn-appearance" type="button" aria-label="Appearance" title="Appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.400 0 2-.900 2-1.800 0-1.400-1.300-1.700-1.300-2.900 0-.900.700-1.500 1.700-1.500H17c2.400 0 4-1.600 4-4C21 6.400 17 3 12 3Z"/><circle cx="7.500" cy="11.500" r=".9"/><circle cx="10" cy="7.500" r=".9"/><circle cx="15" cy="7.500" r=".9"/></svg></button>
+      <button class="btn ghost square" id="btn-phone" type="button" aria-label="On your phone" title="On your phone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></button>
+      <button class="btn ghost" id="btn-import">Import</button>
+      <button class="btn primary" id="btn-claude">For Claude</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <section id="empty" class="empty" hidden>
+      <h2>Bring in your health data</h2>
+      <p class="install-hint"><b>First add Coach to your Home Screen:</b> in Safari tap Share → Add to Home Screen, then open it from there and import. The Home Screen app keeps its own data, separate from Safari’s.</p>
+      <ol>
+        <li><b>iPhone (Apple Health):</b> Health → profile picture → <b>Export All Health Data</b> → save <code>export.zip</code>.</li>
+        <li><b>Android (Google Fit):</b> <a href="https://takeout.google.com" target="_blank" rel="noopener">Google Takeout</a> → select <b>Fit</b> → download the <code>takeout-*.zip</code>.</li>
+        <li class="server-only"><b>Garmin:</b> click Import above to connect Garmin Connect, or drop Garmin’s export zip.</li>
+        <li class="local-only"><b>Garmin:</b> choose the zip from Garmin’s <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noopener">Export Your Data</a> page.</li>
+        <li class="server-only">Drop the zip below. Everything stays on this machine.</li>
+        <li class="local-only">On an iPhone choose <b>Save to Files</b>, then pick the zip below. Everything stays on this device.</li>
+      </ol>
+      <button class="btn primary" id="btn-import-empty">Choose export file</button>
+      <p class="hint local-only">Used Coach on a computer? Choose its database backup (<b>For Claude → Database backup</b>) to bring everything over.</p>
+      <p class="hint server-only">Want it to stay up to date automatically? See “Live sync” in the README.</p>
+    </section>
+
+    <div id="dash" class="layout" hidden>
+      <nav class="sidebar" id="sidebar" aria-label="Pages"></nav>
+      <div class="content">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow" id="page-eyebrow"></div>
+          <h1 id="page-title"></h1>
+        </div>
+        <div class="range-box" data-pages="home activity heart sleep nutrition mind workouts strength">
+          <span class="period" id="period"></span>
+          <div class="seg" id="ranges" role="tablist">
+            <button data-range="7">7D</button>
+            <button data-range="30">30D</button>
+            <button data-range="90">90D</button>
+            <button data-range="182">6M</button>
+            <button data-range="ytd">YTD</button>
+            <button data-range="365">1Y</button>
+            <button data-range="all">All</button>
+            <button data-range="custom">Custom</button>
+          </div>
+          <form class="custom-range" id="custom-range" hidden>
+            <input type="date" id="cr-from" aria-label="From" required> – <input type="date" id="cr-to" aria-label="To" required>
+            <button class="btn" type="submit">Apply</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Overview -->
+      <div data-pages="home">
+        <section class="card block" id="goals-rings-card" data-section="goals">
+          <div class="card-head">
+            <h3>Daily goals</h3>
+            <div class="head-actions"><span class="muted small" id="rings-when"></span><button class="link-btn" type="button" id="btn-goals">Edit goals</button><button class="link-btn" type="button" id="btn-customize">Customise overview</button></div>
+          </div>
+          <div class="rings" id="rings"></div>
+        </section>
+        <section class="card block readiness" id="readiness-card" data-section="readiness" hidden>
+          <div class="rd-main">
+            <div class="rd-ring" id="rd-ring"></div>
+            <div class="rd-text">
+              <div class="eyebrow" id="rd-when">Readiness</div>
+              <h2 id="rd-level"></h2>
+              <p class="muted" id="rd-advice"></p>
+              <div class="rd-yesterday muted small" id="rd-yesterday"></div>
+            </div>
+            <div class="rd-parts" id="rd-parts"></div>
+          </div>
+          <div class="rd-history">
+            <div class="card-head" style="margin:14px 0 4px"><span class="muted small">Last 30 days</span><span class="muted small">compared with your own 30-day baseline</span></div>
+            <div class="rd-bars" id="rd-bars"></div>
+          </div>
+        </section>
+        <section class="card block" id="home-insights-card" data-section="insights" hidden>
+          <div class="card-head"><h3>Insights</h3><a class="see-all" href="/insights" data-link>All insights →</a></div>
+          <div class="insight-grid compact" id="home-insights"></div>
+        </section>
+        <section class="card block" data-section="highlights">
+          <div class="card-head"><h3>Highlights</h3><span class="muted small">daily averages vs previous period</span></div>
+          <div class="grid" id="home-cards"></div>
+        </section>
+        <div class="panel-grid home-grid">
+          <section class="card" data-section="month">
+            <div class="card-head"><h3>This month</h3><a class="see-all" href="/reports" data-link>Monthly report →</a></div>
+            <div class="stats compact" id="home-month"></div>
+          </section>
+          <section class="card" data-section="body">
+            <div class="card-head"><h3>Body</h3><a class="see-all" href="/profile" data-link>Profile →</a></div>
+            <div class="measure-grid compact" id="home-body"></div>
+          </section>
+          <section class="card" data-section="workouts">
+            <div class="card-head"><h3>Recent workouts</h3><a class="see-all" href="/workouts" data-link>All workouts →</a></div>
+            <ul class="list" id="home-workouts"></ul>
+          </section>
+          <section class="card" id="home-prs-card" data-section="records">
+            <div class="card-head"><h3>Recent records</h3><a class="see-all" href="/strength" data-link>Strength →</a></div>
+            <ul class="list pr-list" id="home-prs"></ul>
+          </section>
+        </div>
+      </div>
+
+      <!-- Insights -->
+      <div data-pages="insights">
+        <p class="muted page-intro">Patterns Coach found by comparing groups of your own days, e.g. mornings after short vs long nights. Each one only appears when there's enough data on both sides; the badge shows how much. They're correlations in your history, not proof of cause.</p>
+        <div class="insight-grid" id="insight-list"></div>
+      </div>
+
+      <!-- Explore -->
+      <div data-pages="explore">
+        <section class="card block" id="ex-card">
+          <div class="card-head"><h3>Compare two metrics</h3><div class="seg" id="ex-days"><button type="button" data-v="90">90D</button><button type="button" data-v="365">1Y</button><button type="button" data-v="all">All</button></div></div>
+          <div class="controls">
+            <label>Across<select id="ex-a"></select></label>
+            <label>Up<select id="ex-b"></select></label>
+            <div class="seg" id="ex-lag"><button type="button" data-v="0">Same day</button><button type="button" data-v="1">Next day</button></div>
+          </div>
+          <p class="ex-summary" id="ex-summary"></p>
+          <div class="chart scatter" id="ex-scatter"></div>
+        </section>
+        <section class="card block">
+          <div class="card-head"><h3>Strongest relationships</h3><span class="muted small">across categories · correlation, not proof of cause</span></div>
+          <ul class="list" id="ex-discover"></ul>
+        </section>
+        <section class="card block">
+          <div class="card-head"><h3>Year at a glance</h3>
+            <div class="head-actions"><select id="cal-metric" aria-label="Metric"></select>
+              <div class="month-nav"><button class="icon-btn" id="cal-prev" type="button" aria-label="Previous year">‹</button><span id="cal-year"></span><button class="icon-btn" id="cal-next" type="button" aria-label="Next year">›</button></div></div>
+          </div>
+          <div class="heatmap-wrap"><div class="heatmap" id="cal-map"></div></div>
+          <div class="legend cons-legend" id="cal-scale"></div>
+        </section>
+      </div>
+
+      <!-- Records -->
+      <div data-pages="records">
+        <section class="card block"><div class="card-head"><h3>Lifetime</h3><span class="muted small">milestones</span></div><div class="record-grid" id="rec-totals"></div></section>
+        <section class="card block"><div class="card-head"><h3>Best days</h3><span class="muted small">all time</span></div><div class="record-grid" id="rec-days"></div></section>
+        <div class="two-col">
+          <section class="card"><div class="card-head"><h3>Workout records</h3></div><ul class="list" id="rec-workouts"></ul></section>
+          <section class="card"><div class="card-head"><h3>Goal streaks</h3></div><ul class="list" id="rec-streaks"></ul></section>
+        </div>
+      </div>
+
+      <!-- Profile -->
+      <section class="card profile" id="profile" data-pages="profile">
+        <div class="profile-head">
+          <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 19.5c1.2-3.4 3.9-5.2 7-5.2s5.8 1.8 7 5.2"/></svg></span>
+          <div class="profile-id">
+            <h2 id="profile-name">You</h2>
+            <div class="muted" id="profile-facts"></div>
+          </div>
+          <button class="btn" id="btn-measure" type="button">+ Add measurement</button>
+        </div>
+        <div class="measure-grid" id="measure-grid"></div>
+      </section>
+      <div id="profile-charts" data-pages="profile"></div>
+
+      <!-- Nutrition: calorie budget -->
+      <section class="card block budget-card" id="nutrition-budget-card" data-pages="nutrition">
+        <div class="card-head">
+          <div>
+            <h3>Calorie budget</h3>
+            <span class="muted small" id="budget-sub"></span>
+          </div>
+          <div class="budget-actions" id="budget-actions">
+            <button class="btn" id="btn-budget-edit" type="button">Set budget</button>
+          </div>
+        </div>
+        <form class="budget-form" id="budget-form" hidden>
+          <label class="budget-input-wrap">
+            <span class="muted small">Daily target</span>
+            <span class="with-unit"><input type="number" id="budget-input" min="100" max="20000" step="50" placeholder="e.g. 2200" inputmode="numeric"><span>kcal / day</span></span>
+          </label>
+          <div class="budget-form-btns">
+            <button class="btn primary" type="submit">Save</button>
+            <button class="link-btn" type="button" id="btn-budget-clear" hidden>Remove</button>
+            <button class="link-btn" type="button" id="btn-budget-cancel">Cancel</button>
+          </div>
+        </form>
+        <div id="budget-body"></div>
+      </section>
+
+      <!-- Health categories -->
+      <section class="focus card" id="focus" data-pages="activity heart sleep nutrition mind">
+        <div class="focus-head">
+          <div>
+            <div class="eyebrow" id="focus-cat"></div>
+            <h2 id="focus-title"></h2>
+          </div>
+          <div class="focus-stat">
+            <div class="big"><span id="focus-value"></span><span class="unit" id="focus-unit"></span></div>
+            <div class="small" id="focus-delta"></div>
+          </div>
+        </div>
+        <div class="legend" id="focus-legend"></div>
+        <div class="chart" id="focus-chart"></div>
+      </section>
+      <div id="sections"></div>
+
+      <!-- Nutrition: micronutrient breakdown -->
+      <section class="card block" id="nutrition-micros-card" data-pages="nutrition">
+        <div class="card-head">
+          <h3>Micronutrient breakdown</h3>
+          <span class="muted small" id="micros-sub">daily average vs standard Daily Value</span>
+        </div>
+        <p class="muted small" id="micros-empty-note" hidden style="margin:0 0 12px">No micronutrients logged in this period yet. Log food with a nutrition app synced to Apple Health or Google Fit, then re-import or sync to populate this breakdown.</p>
+        <div class="micro-grid" id="micros-grid"></div>
+      </section>
+
+      <section class="card block" id="cat-summary" data-pages="activity heart sleep nutrition mind">
+        <div class="card-head"><h3>Period summary</h3><span class="muted small" id="cat-summary-sub"></span></div>
+        <div class="table-wrap"><table class="summary" id="cat-table"></table></div>
+      </section>
+
+      <section class="card block" id="sleep-ignored-card" data-pages="sleep" hidden>
+        <div class="card-head"><h3>Ignored nights</h3><span class="muted small" id="sleep-ignored-sub"></span></div>
+        <p class="muted small" style="margin:0 0 8px">Only staged sleep (deep, core, REM) is counted. Nights that can't be real sleep, like the watch coming off after an hour, are left out of every chart, average and the Claude export.</p>
+        <ul class="list" id="sleep-ignored"></ul>
+      </section>
+
+      <!-- Workouts -->
+      <div data-pages="workouts">
+        <div class="stats block" id="wo-stats"></div>
+        <section class="card block" id="load-card" hidden>
+          <div class="card-head"><h3>Training load</h3><span class="muted small">minutes weighted by heart-rate intensity</span></div>
+          <div class="load-now"><span class="load-status" id="load-status"></span><span class="muted small" id="load-note"></span></div>
+          <div class="legend" id="load-legend"></div>
+          <div class="chart short" id="load-chart"></div>
+          <p class="muted tiny">A guide to how quickly your training is changing, not a prediction of injury.</p>
+        </section>
+        <section class="card block" id="consistency-card">
+          <div class="card-head">
+            <h3>Consistency</h3>
+            <div class="cons-controls">
+              <label class="muted small">Weekly goal
+                <select id="cons-target">
+                  <option value="1">1+ workouts</option><option value="2">2+ workouts</option><option value="3">3+ workouts</option>
+                  <option value="4">4+ workouts</option><option value="5">5+ workouts</option>
+                </select>
+              </label>
+              <div class="month-nav">
+                <button class="icon-btn" id="cons-prev" aria-label="Previous year" type="button">‹</button>
+                <span id="cons-year"></span>
+                <button class="icon-btn" id="cons-next" aria-label="Next year" type="button">›</button>
+              </div>
+            </div>
+          </div>
+          <div class="stats compact cons-stats" id="cons-stats"></div>
+          <div class="heatmap-wrap"><div class="heatmap" id="cons-heatmap"></div></div>
+          <div class="legend cons-legend" id="cons-legend"></div>
+        </section>
+        <section class="card block">
+          <div class="card-head"><h3>Training time</h3><span class="muted small" id="wo-chart-sub"></span></div>
+          <div class="legend" id="wo-legend"></div>
+          <div class="chart" id="wo-chart"></div>
+        </section>
+        <section class="card block" id="workouts-card">
+          <div class="card-head"><h3>Sessions</h3><span class="muted" id="workout-summary"></span></div>
+          <input type="text" id="workout-search" class="search-box" placeholder="Search these sessions by name, type or app" aria-label="Search sessions" autocomplete="off">
+          <div id="workout-mix" class="chips filters"></div>
+          <ul class="list" id="workout-list"></ul>
+        </section>
+        <section class="card block" id="wo-exercises-card" hidden>
+          <div class="card-head"><h3>Most common exercises</h3><a class="see-all" href="/strength" data-link>Strength →</a></div>
+          <div class="ex-cards" id="wo-exercises"></div>
+          <button class="link-btn more" id="wo-ex-more" hidden></button>
+        </section>
+      </div>
+
+      <!-- Strength -->
+      <section class="card strength" id="strength" data-pages="strength">
+        <div class="card-head"><h3>Overview</h3><span class="muted small" id="strength-sub"></span></div>
+        <div class="callout tight" id="unassigned" hidden></div>
+        <div class="panel-grid">
+          <div class="panel">
+            <div class="panel-head"><h4>Muscle distribution</h4><span class="muted small">working sets</span></div>
+            <div class="radar" id="radar"></div>
+            <div class="legend center" id="radar-legend"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h4>Strength level</h4><span class="muted small" id="level-sub"></span></div>
+            <ul class="levels" id="levels"></ul>
+            <p class="muted tiny" id="level-note"></p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h4>Most used exercises</h4><span class="muted small">tap for progress</span></div>
+            <ul class="list ex-list" id="ex-list"></ul>
+            <button class="link-btn more" id="ex-more" hidden></button>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h4>Personal records</h4><span class="muted small" id="pr-count"></span></div>
+            <ul class="list pr-list" id="pr-list"></ul>
+            <button class="link-btn more" id="pr-more" hidden></button>
+          </div>
+        </div>
+      </section>
+      <section class="card callout-card" id="no-hevy" data-pages="strength reports" hidden>
+        <h3>Import your Hevy workouts</h3>
+        <p class="muted">Strength stats need your sets from Hevy: Profile → Settings → Export &amp; Import Data → Export Workouts, then drop the CSV on <b>Import</b>.</p>
+      </section>
+
+      <!-- Monthly report -->
+      <section class="card report" id="report" data-pages="reports">
+        <div class="card-head">
+          <h3 id="report-month"></h3>
+          <div class="month-nav">
+            <button class="icon-btn" id="report-prev" aria-label="Previous month">‹</button>
+            <button class="icon-btn" id="report-next" aria-label="Next month">›</button>
+          </div>
+        </div>
+        <div class="stats" id="report-stats"></div>
+        <div class="panel-grid three">
+          <div class="panel"><div class="panel-head"><h4>Training days</h4><span class="muted small" id="report-days"></span></div><div class="cal" id="report-cal"></div><div class="legend" id="cal-legend"></div></div>
+          <div class="panel"><div class="panel-head"><h4>Muscle split</h4><span class="muted small">sets vs last month</span></div><div class="bars" id="report-muscles"></div></div>
+          <div class="panel"><div class="panel-head"><h4>Recovery &amp; body</h4><span class="muted small">daily averages</span></div><div class="mini-stats" id="report-health"></div></div>
+          <div class="panel span2"><div class="panel-head"><h4>Top exercises</h4><span class="muted small">by sets</span></div><ul class="list" id="report-top"></ul></div>
+          <div class="panel"><div class="panel-head"><h4>New records</h4><span class="muted small" id="report-pr-count"></span></div><ul class="list pr-list" id="report-prs"></ul></div>
+        </div>
+      </section>
+
+      <!-- Journal -->
+      <div class="two-col" data-pages="journal">
+        <section class="card" id="goals-card">
+          <div class="card-head"><h3>Goals &amp; context</h3><span class="muted" id="goals-saved"></span></div>
+          <p class="muted small" style="margin:0 0 10px">What you're working towards, injuries, your training plan, diet. Claude sees this at the top of every export.</p>
+          <textarea id="goals" rows="10" placeholder="e.g. Cutting to 80 kg by summer, bench 100 kg, recovering from a knee injury…"></textarea>
+        </section>
+        <section class="card" id="journal-card">
+          <div class="card-head"><h3>Journal</h3></div>
+          <form id="journal-form" class="journal-form">
+            <div class="jf-dates">
+              <label>From<input type="date" id="journal-date" required></label>
+              <label>To <span class="muted">(optional)</span><input type="date" id="journal-end"></label>
+            </div>
+            <div class="chips tags" id="journal-tags"></div>
+            <input type="text" id="journal-text" placeholder="How did it feel? e.g. Work trip to Berlin, barely slept" autocomplete="off">
+            <div class="jf-actions">
+              <span class="muted small" id="journal-span"></span>
+              <button class="link-btn" type="button" id="journal-cancel" hidden>Cancel</button>
+              <button class="btn primary" type="submit" id="journal-save">Save</button>
+            </div>
+          </form>
+          <ul class="list journal" id="journal-list"></ul>
+        </section>
+      </div>
+      </div>
+    </div>
+  </main>
+
+  <nav class="tabbar" id="tabbar" aria-label="Main pages"></nav>
+  <div class="tooltip" id="tooltip" hidden></div>
+
+  <dialog id="more-dialog" aria-label="All pages">
+    <div class="more-pages" id="more-pages"></div>
+    <div class="more-actions">
+      <button class="btn" type="button" data-run="#btn-import">Import</button>
+      <button class="btn" type="button" data-run="#btn-claude">For Claude</button>
+      <button class="btn" type="button" data-run="#btn-appearance">Appearance</button>
+    </div>
+  </dialog>
+
+  <dialog id="phone-dialog">
+    <form method="dialog" class="dlg-head"><h3>On your phone</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <p class="ph-error" id="ph-error" role="alert" hidden></p>
+    <div id="ph-on">
+      <p class="muted small">Open Coach on your phone over your Wi-Fi. Your data stays on this computer, and only phones you connect with a code can see it.</p>
+      <button class="btn primary" type="button" id="ph-enable">Turn on</button>
+    </div>
+    <div id="ph-live" hidden>
+      <div id="ph-pair" hidden>
+        <ol class="small">
+          <li>Put the phone on the same Wi-Fi as this computer.</li>
+          <li>Point its camera at this code and tap the link.</li>
+          <li>In Safari tap <b>Share → Add to Home Screen</b>.</li>
+        </ol>
+        <img class="ph-qr" id="ph-qr" alt="QR code that connects a phone">
+        <p class="muted small ph-center">Or type <code id="ph-code"></code> on the phone. The code works once, for 10 minutes.</p>
+      </div>
+      <p id="ph-new"><button class="btn primary" type="button" id="ph-newcode">New code</button> <span class="muted small">to connect a phone</span></p>
+      <p class="muted small" id="ph-address">Address: <code id="ph-url"></code><span id="ph-alt"></span></p>
+      <ul class="list" id="ph-devices"></ul>
+      <p class="muted small">Works while this computer is awake and Coach is running. Traffic on your Wi-Fi isn’t encrypted, so use this on a network you trust.</p>
+      <button class="link-btn" type="button" id="ph-disable">Turn off phone access</button>
+    </div>
+  </dialog>
+
+  <dialog id="import-dialog">
+    <form method="dialog" class="dlg-head"><h3>Import health data</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".zip,.xml,.csv,.gpx,.tcx,.fit" multiple hidden>
+      <span class="drop-title">Drop health exports, workout files or CSVs here</span>
+      <span class="muted">or click to choose — you can upload multiple files at once</span>
+    </label>
+    <div class="progress" id="progress" hidden><div class="bar"><i id="progress-bar"></i></div><span id="progress-text"></span></div>
+    <p class="muted small"><b>Apple Health:</b> on iPhone, Health → profile picture → Export All Health Data.<br>
+      <b>Google Fit (Android):</b> Google Takeout → select Fit → drop <code>takeout-*.zip</code> or <code>Daily activity metrics.csv</code>.<br>
+      <b>Hevy or Strong (exercises &amp; sets):</b> export your workouts as CSV from the app’s settings.<br>
+      <b>Garmin:</b> <span class="server-only">connect below, or</span> drop the zip from Garmin’s <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noopener">Export Your Data</a> page.<br>
+      <b>Strava, Komoot, any device:</b> drop <code>.gpx</code>, <code>.tcx</code> or <code>.fit</code> activity files.<br>
+      <b>Anything else:</b> a CSV with a <code>date</code> column and columns such as <code>steps</code>, <code>weight [lb]</code> or <code>Resting heart rate</code>.<br>
+      Re-importing any of these is safe: nothing is duplicated.</p>
+    <p class="muted small local-only"><b>Coach on a computer:</b> its database backup (<code>.db</code>) replaces what is here.</p>
+    <section class="garmin server-only" id="garmin" aria-labelledby="garmin-title">
+      <h4 id="garmin-title">Garmin Connect</h4>
+      <p class="muted small" id="garmin-status" role="status"></p>
+      <form id="garmin-form" hidden>
+        <p class="muted small">Create a key on Garmin’s <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Personal API Key page</a>, then paste it here. It stays on this machine.</p>
+        <div class="garmin-row"><input type="password" id="garmin-key" placeholder="Garmin API key" aria-label="Garmin API key" autocomplete="off" required><button class="btn primary" id="garmin-connect">Connect</button></div>
+      </form>
+      <div class="garmin-row" id="garmin-actions" hidden>
+        <button class="btn primary" id="garmin-sync">Sync now</button>
+        <button class="btn ghost" id="garmin-newkey">Replace key</button>
+        <button class="btn ghost" id="garmin-disconnect">Disconnect</button>
+      </div>
+    </section>
+  </dialog>
+
+  <dialog id="claude-dialog" class="wide">
+    <form method="dialog" class="dlg-head"><h3>Share with Claude</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <p class="muted small">A compact Markdown digest of your data: overview, daily, weekly and monthly tables, workouts, journal and goals. Paste it into a chat or attach the files.</p>
+    <div class="toolbar tight">
+      <label class="muted small">Coach prompt
+        <select id="claude-prompt"></select>
+      </label>
+      <label class="muted small">Daily detail
+        <select id="claude-days">
+          <option value="14">14 days</option>
+          <option value="30" selected>30 days</option>
+          <option value="60">60 days</option>
+          <option value="90">90 days</option>
+        </select>
+      </label>
+      <span class="muted small" id="claude-size"></span>
+    </div>
+    <pre class="preview" id="claude-preview"></pre>
+    <div class="dlg-actions">
+      <button class="btn primary" id="copy-md">Copy summary</button>
+      <button class="btn" id="copy-prompt">Copy with coach prompt</button>
+      <a class="btn ghost" id="dl-md" href="#">summary.md</a>
+      <a class="btn ghost" href="/api/export/daily.csv">daily.csv</a>
+      <a class="btn ghost" href="/api/export/workouts.csv">workouts.csv</a>
+      <a class="btn ghost" href="/api/export/strength_sets.csv" id="dl-strength" hidden>strength_sets.csv</a>
+      <a class="btn ghost" href="/api/export/workouts.ics">Calendar (.ics)</a>
+      <a class="btn ghost" href="/api/export/backup.db">Database backup</a>
+    </div>
+    <p class="muted small server-only">Always-current copies are saved to <code id="export-dir"></code></p>
+  </dialog>
+
+  <dialog id="workout-dialog" class="wide">
+    <form method="dialog" class="dlg-head">
+      <div>
+        <div class="eyebrow" id="wd-type"></div>
+        <h3 id="wd-title"></h3>
+        <div class="muted small" id="wd-when"></div>
+        <div class="conditions" id="wd-conditions"></div>
+      </div>
+      <button class="icon-btn" aria-label="Close">✕</button>
+    </form>
+    <div class="wd-map-wrap" id="wd-map-wrap" hidden>
+      <div class="wd-map" id="wd-map"></div>
+      <div class="map-legend" id="wd-map-legend"></div>
+    </div>
+    <div class="stats" id="wd-stats"></div>
+    <div id="wd-zones-wrap" hidden>
+      <div class="card-head" style="margin:18px 0 8px"><h3>Heart rate zones</h3><span class="muted small">from your Watch</span></div>
+      <div class="zone-bar" id="wd-zone-bar"></div>
+      <div class="zone-list" id="wd-zone-list"></div>
+    </div>
+    <div id="wd-hr-wrap">
+      <div class="card-head" style="margin:18px 0 8px">
+        <h3>Over time</h3>
+        <div class="chips filters" id="wd-series"></div>
+      </div>
+      <div class="lanes" id="wd-lanes"></div>
+    </div>
+    <div id="wd-strength"></div>
+  </dialog>
+
+  <dialog id="exercise-dialog" class="wide">
+    <form method="dialog" class="dlg-head">
+      <div>
+        <div class="eyebrow"><select id="x-muscle" class="inline-select" aria-label="Muscle group"></select></div>
+        <div class="title-row" id="x-title-row"><h3 id="x-title"></h3><button class="link-btn" id="x-rename" type="button">Rename</button></div>
+        <div class="rename-row" id="x-rename-row" hidden>
+          <input type="text" id="x-rename-input" maxlength="80" aria-label="Exercise name">
+          <button class="btn primary" type="button" id="x-rename-save">Save</button>
+          <button class="link-btn" type="button" id="x-rename-cancel">Cancel</button>
+        </div>
+        <div class="muted small" id="x-sub"></div>
+      </div>
+      <button class="icon-btn" aria-label="Close">✕</button>
+    </form>
+    <div class="stats" id="x-records"></div>
+    <div class="toolbar tight" style="margin-top:18px">
+      <div class="seg" id="x-metrics" role="tablist"></div>
+      <span class="muted small" id="x-metric-note"></span>
+    </div>
+    <div class="chart timeline" id="x-chart"></div>
+    <div id="x-level"></div>
+    <div class="two-col" style="margin-top:18px">
+      <div><div class="card-head"><h3>Recent sessions</h3></div><ul class="list" id="x-sessions"></ul></div>
+      <div><div class="card-head"><h3>PR history</h3><span class="muted small" id="x-pr-count"></span></div><ul class="list pr-list" id="x-prs"></ul></div>
+    </div>
+  </dialog>
+
+  <dialog id="goal-dialog">
+    <form method="dialog" class="dlg-head"><h3 id="goal-title">Set goal</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="measure-form">
+      <label>Target<span class="with-unit"><input type="number" id="goal-target" step="0.1" min="0" inputmode="decimal"><span id="goal-unit"></span></span></label>
+      <label>By <span class="muted">(optional)</span><input type="date" id="goal-by"></label>
+      <p class="muted small" id="goal-hint" style="margin:0"></p>
+      <div class="dlg-actions"><button class="btn primary" type="button" id="goal-save">Save goal</button><button class="link-btn" type="button" id="goal-remove">Remove goal</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="measure-dialog">
+    <form method="dialog" class="dlg-head"><h3>Add measurement</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <form id="measure-form" class="measure-form">
+      <label>Measurement<select id="m-metric" required></select></label>
+      <label>Date<input type="date" id="m-date" required></label>
+      <label>Value<span class="with-unit"><input type="number" id="m-value" step="0.1" min="0" required inputmode="decimal"><span id="m-unit"></span></span></label>
+      <div class="dlg-actions"><button class="btn primary" type="submit">Save</button></div>
+    </form>
+    <p class="muted small">Weight, body fat and lean mass usually arrive from Apple Health. Use this for tape measurements, or for days your scale didn’t sync.</p>
+  </dialog>
+
+  <dialog id="history-dialog" class="wide">
+    <form method="dialog" class="dlg-head">
+      <div><div class="eyebrow">Measurement history</div><h3 id="h-title"></h3></div>
+      <button class="icon-btn" aria-label="Close">✕</button>
+    </form>
+    <div class="chart timeline" id="h-chart"></div>
+    <div class="card-head" style="margin:18px 0 6px"><h3>Entries</h3><button class="btn" id="h-add" type="button">+ Add</button></div>
+    <ul class="list" id="h-list"></ul>
+  </dialog>
+
+  <dialog id="appearance-dialog">
+    <form method="dialog" class="dlg-head"><h3>Appearance</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="swatches" id="ap-palettes"></div>
+    <div class="pref-row"><span>Mode</span><div class="seg" data-pref="mode"><button type="button" data-v="system">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="pref-row"><span>Density</span><div class="seg" data-pref="density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="pref-row"><span>Corners</span><div class="seg" data-pref="corners"><button type="button" data-v="round">Rounded</button><button type="button" data-v="sharp">Sharp</button></div></div>
+    <div class="pref-row"><span>Animations</span><div class="seg" data-pref="motion"><button type="button" data-v="full">On</button><button type="button" data-v="off">Off</button></div></div>
+    <div class="pref-row"><span>Privacy mode <span class="muted small">blur numbers until hovered</span></span><input type="checkbox" id="ap-privacy" aria-label="Privacy mode"></div>
+  </dialog>
+
+  <dialog id="customize-dialog" class="wide">
+    <form method="dialog" class="dlg-head"><h3>Customise overview</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="eyebrow">Sections</div>
+    <div class="check-grid" id="cu-sections"></div>
+    <div class="eyebrow">Highlight cards <span class="muted small">(first 8 with data)</span></div>
+    <div class="check-grid" id="cu-metrics"></div>
+    <button class="link-btn" type="button" id="cu-reset">Reset to default</button>
+  </dialog>
+
+  <dialog id="daily-goals-dialog">
+    <form method="dialog" class="dlg-head"><h3>Daily goals</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <form id="dg-form">
+      <div id="dg-list"></div>
+      <div class="dlg-actions"><button class="btn primary" type="submit">Save goals</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="cmd-dialog" aria-label="Search and commands">
+    <input type="text" id="cmd-input" placeholder="Search pages, metrics, themes, actions…" autocomplete="off">
+    <ul id="cmd-list"></ul>
+  </dialog>
+
+  <dialog id="help-dialog">
+    <form method="dialog" class="dlg-head"><h3>Keyboard shortcuts</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <dl class="keys">
+      <dt><kbd>⌘K</kbd> or <kbd>/</kbd></dt><dd>Search and commands</dd>
+      <dt><kbd>1</kbd> – <kbd>7</kbd></dt><dd>7D, 30D, 90D, 6M, YTD, 1Y, All</dd>
+      <dt><kbd>g</kbd> <kbd>o</kbd></dt><dd>Overview</dd>
+      <dt><kbd>g</kbd> <kbd>i</kbd> / <kbd>x</kbd> / <kbd>r</kbd></dt><dd>Insights, Explore, Records</dd>
+      <dt><kbd>g</kbd> <kbd>a</kbd> / <kbd>h</kbd> / <kbd>z</kbd> / <kbd>n</kbd></dt><dd>Activity, Heart, Sleep, Nutrition</dd>
+      <dt><kbd>g</kbd> <kbd>w</kbd> / <kbd>s</kbd> / <kbd>m</kbd></dt><dd>Workouts, Strength, Monthly report</dd>
+      <dt><kbd>g</kbd> <kbd>p</kbd> / <kbd>j</kbd></dt><dd>Profile, Journal</dd>
+      <dt><kbd>t</kbd></dt><dd>Light / dark</dd>
+      <dt><kbd>b</kbd></dt><dd>Privacy blur</dd>
+      <dt><kbd>?</kbd></dt><dd>This list</dd>
+    </dl>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="/Coach/app.js"></script>
+</body>
+</html>

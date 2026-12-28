@@ -1,6 +1,6 @@
 // App chrome: appearance settings, command palette, keyboard shortcuts, overview layout and sidebar icons.
 import { openPhone } from './phone.js';
-import { el, esc, store, toast, meta, page, range, PAGES, navigate, setRange, setFocus, showPage } from './app.js';
+import { el, esc, download, store, toast, meta, page, range, PAGES, navigate, setRange, setFocus, showPage } from './app.js';
 
 const q = s => document.querySelector(s);
 const theme = () => window.coachTheme;
@@ -87,14 +87,14 @@ function commands() {
   }
   add('Action', 'Import data', () => q('#btn-import').click(), 'upload file');
   add('Action', 'Share with Claude', () => q('#btn-claude').click(), 'export summary prompt');
-  if (!meta?.remote) add('Action', 'On your phone', openPhone, 'iphone mobile qr code pair connect');
+  if (!meta?.remote && !window.coachLocal) add('Action', 'On your phone', openPhone, 'iphone mobile qr code pair connect');
   add('Action', 'Appearance', openAppearance, 'theme colour settings');
   add('Action', 'Toggle light / dark', toggleDark, 'theme mode');
   add('Action', 'Toggle privacy mode', togglePrivacy, 'blur hide numbers');
   add('Action', 'Keyboard shortcuts', () => q('#help-dialog').showModal(), 'help keys');
   add('Action', 'Print this page', () => print(), 'pdf save');
-  add('Download', 'Workouts calendar (.ics)', () => { location.href = '/api/export/workouts.ics'; }, 'ical google calendar');
-  add('Download', 'Database backup', () => { location.href = '/api/export/backup.db'; }, 'sqlite');
+  add('Download', 'Workouts calendar (.ics)', () => download('/api/export/workouts.ics'), 'ical google calendar');
+  add('Download', 'Database backup', () => download('/api/export/backup.db'), 'sqlite');
   for (const [id, name] of theme().PALETTES) add('Theme', name, () => theme().set({ palette: id }), id);
   return out;
 }

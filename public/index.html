@@ -35,14 +35,18 @@
   <main id="app">
     <section id="empty" class="empty" hidden>
       <h2>Bring in your health data</h2>
+      <p class="install-hint"><b>First add Coach to your Home Screen:</b> in Safari tap Share → Add to Home Screen, then open it from there and import. The Home Screen app keeps its own data, separate from Safari’s.</p>
       <ol>
         <li><b>iPhone (Apple Health):</b> Health → profile picture → <b>Export All Health Data</b> → save <code>export.zip</code>.</li>
         <li><b>Android (Google Fit):</b> <a href="https://takeout.google.com" target="_blank" rel="noopener">Google Takeout</a> → select <b>Fit</b> → download the <code>takeout-*.zip</code>.</li>
-        <li><b>Garmin:</b> click Import above to connect Garmin Connect, or drop Garmin’s export zip.</li>
-        <li>Drop the zip below. Everything stays on this machine.</li>
+        <li class="server-only"><b>Garmin:</b> click Import above to connect Garmin Connect, or drop Garmin’s export zip.</li>
+        <li class="local-only"><b>Garmin:</b> choose the zip from Garmin’s <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noopener">Export Your Data</a> page.</li>
+        <li class="server-only">Drop the zip below. Everything stays on this machine.</li>
+        <li class="local-only">On an iPhone choose <b>Save to Files</b>, then pick the zip below. Everything stays on this device.</li>
       </ol>
       <button class="btn primary" id="btn-import-empty">Choose export file</button>
-      <p class="hint">Want it to stay up to date automatically? See “Live sync” in the README.</p>
+      <p class="hint local-only">Used Coach on a computer? Choose its database backup (<b>For Claude → Database backup</b>) to bring everything over.</p>
+      <p class="hint server-only">Want it to stay up to date automatically? See “Live sync” in the README.</p>
     </section>
 
     <div id="dash" class="layout" hidden>
@@ -421,11 +425,12 @@
     <p class="muted small"><b>Apple Health:</b> on iPhone, Health → profile picture → Export All Health Data.<br>
       <b>Google Fit (Android):</b> Google Takeout → select Fit → drop <code>takeout-*.zip</code> or <code>Daily activity metrics.csv</code>.<br>
       <b>Hevy or Strong (exercises &amp; sets):</b> export your workouts as CSV from the app’s settings.<br>
-      <b>Garmin:</b> connect below, or drop the zip from Garmin’s <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noopener">Export Your Data</a> page.<br>
+      <b>Garmin:</b> <span class="server-only">connect below, or</span> drop the zip from Garmin’s <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noopener">Export Your Data</a> page.<br>
       <b>Strava, Komoot, any device:</b> drop <code>.gpx</code>, <code>.tcx</code> or <code>.fit</code> activity files.<br>
       <b>Anything else:</b> a CSV with a <code>date</code> column and columns such as <code>steps</code>, <code>weight [lb]</code> or <code>Resting heart rate</code>.<br>
       Re-importing any of these is safe: nothing is duplicated.</p>
-    <section class="garmin" id="garmin" aria-labelledby="garmin-title">
+    <p class="muted small local-only"><b>Coach on a computer:</b> its database backup (<code>.db</code>) replaces what is here.</p>
+    <section class="garmin server-only" id="garmin" aria-labelledby="garmin-title">
       <h4 id="garmin-title">Garmin Connect</h4>
       <p class="muted small" id="garmin-status" role="status"></p>
       <form id="garmin-form" hidden>
@@ -468,7 +473,7 @@
       <a class="btn ghost" href="/api/export/workouts.ics">Calendar (.ics)</a>
       <a class="btn ghost" href="/api/export/backup.db">Database backup</a>
     </div>
-    <p class="muted small">Always-current copies are saved to <code id="export-dir"></code></p>
+    <p class="muted small server-only">Always-current copies are saved to <code id="export-dir"></code></p>
   </dialog>
 
   <dialog id="workout-dialog" class="wide">

@@ -10,6 +10,13 @@
     "import": "node --no-warnings scripts/import.js",
     "test": "node --no-warnings --test \"test/*.test.js\"",
     "demo": "node --no-warnings scripts/demo.js",
+    "build:phone": "node phone-app/build.js",
     "mcp": "node --no-warnings scripts/mcp.js"
+  },
+  "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4"
   }
 }
