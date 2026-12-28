@@ -1,4 +1,5 @@
 // App chrome: appearance settings, command palette, keyboard shortcuts, overview layout and sidebar icons.
+import { openPhone } from './phone.js';
 import { el, esc, store, toast, meta, page, range, PAGES, navigate, setRange, setFocus, showPage } from './app.js';
 
 const q = s => document.querySelector(s);
@@ -86,6 +87,7 @@ function commands() {
   }
   add('Action', 'Import data', () => q('#btn-import').click(), 'upload file');
   add('Action', 'Share with Claude', () => q('#btn-claude').click(), 'export summary prompt');
+  if (!meta?.remote) add('Action', 'On your phone', openPhone, 'iphone mobile qr code pair connect');
   add('Action', 'Appearance', openAppearance, 'theme colour settings');
   add('Action', 'Toggle light / dark', toggleDark, 'theme mode');
   add('Action', 'Toggle privacy mode', togglePrivacy, 'blur hide numbers');

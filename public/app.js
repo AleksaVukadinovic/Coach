@@ -1,4 +1,5 @@
 import { initShell, navIcon, applyLayout, highlights } from './shell.js';
+import { initPhone, renderTabs, markTab, applyDevice } from './phone.js';
 import { initPages, resetPageCaches, renderDailyGoals, renderRecords, renderExplore } from './pages.js';
 
 const $ = s => document.querySelector(s);
@@ -8,6 +9,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 async function api(path, opts) {
   const r = await fetch(path, opts);
   const body = await r.json().catch(() => ({}));
+  if (r.status === 401) location.replace('/pair'); // this phone was removed on the computer
   if (!r.ok) throw new Error(body.error || r.statusText);
   return body;
 }
@@ -2213,8 +2215,9 @@ function showPage() {
   for (const a of document.querySelectorAll('.nav-link')) {
     const on = a.dataset.page === page;
     a.classList.toggle('active', on);
-    if (on && innerWidth <= 900) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (on && innerWidth <= 900 && a.closest('#sidebar')) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+  markTab(page);
   $('#no-hevy').hidden = !!meta.lastHevy;
   if (!meta.lastHevy) { $('#strength').hidden = true; $('#report').hidden = true; }
 
@@ -2265,6 +2268,7 @@ function renderSidebar() {
       nav.append(a);
     }
   }
+  renderTabs();
 }
 
 function renderStatus() {
@@ -2300,6 +2304,7 @@ async function loadRange() {
 
 async function load() {
   meta = await api('/api/meta');
+  applyDevice();
   renderStatus();
   const hasData = !!meta.range.last;
   $('#empty').hidden = hasData;
@@ -2593,7 +2598,17 @@ const coachPrompt = () => {
 };
 $('#claude-prompt').innerHTML = Object.entries(PROMPTS).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('');
 async function copy(text, msg) {
-  await navigator.clipboard.writeText(text);
+  // Safari only offers the clipboard API on https and localhost, so a phone on Wi-Fi needs the older way
+  if (navigator.clipboard) await navigator.clipboard.writeText(text);
+  else {
+    const t = el('textarea', { value: text, readOnly: true, className: 'copy-source' });
+    claudeDlg.append(t);
+    t.select();
+    t.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    t.remove();
+    if (!ok) return toast('Couldn’t copy. Download summary.md instead');
+  }
   toast(msg);
 }
 $('#copy-md').addEventListener('click', () => copy(markdown, 'Summary copied'));
@@ -2602,6 +2617,7 @@ $('#copy-prompt').addEventListener('click', () => copy(coachPrompt() + markdown,
 export { $, el, esc, api, svg, fmtNum, fmtDay, addDays, showTip, hideTip, toast, store, meta, page, range, PAGES, navigate, setRange, setFocus, showPage, openWorkout, niceTicks, catColor, loadRange };
 
 initShell();
+initPhone();
 initPages();
 load().catch(e => {
   const offline = location.protocol === 'file:' || e instanceof TypeError;

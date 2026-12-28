@@ -16,6 +16,21 @@ Then open http://localhost:4242.
 
 To try it on made-up data first, run `npm run demo` and open http://localhost:4343. It writes to `data-demo/` and never touches your own data.
 
+## On your phone
+
+Coach runs on your computer, and your phone opens it over your Wi-Fi.
+
+1. In Coach on your computer, click the phone button at the top and choose **Turn on**. If macOS asks whether Node may accept incoming connections, allow it.
+2. Point your phone's camera at the QR code and tap the link.
+3. In Safari tap **Share → Add to Home Screen**. Coach then opens full screen, like an app.
+
+You can also import on the phone: export from Apple Health, choose **Save to Files**, then in Coach tap **More → Import**.
+
+- It works while the computer is awake, Coach is running and both are on the same network. Phone access stays on across restarts until you turn it off.
+- Only phones paired with a code can see anything. A code works once and lasts 10 minutes. Remove a phone, or turn access off, in the same dialog.
+- Traffic on your Wi-Fi is plain HTTP, so use it on a network you trust.
+- Away from home, a private network such as [Tailscale](https://tailscale.com) works too: run `tailscale serve 4242` on the computer, open the address it prints on your phone, and type a pairing code.
+
 ## What's in it
 
 - **Overview** with daily goal rings and streaks, readiness, highlights and insights. Use **Customise overview** to choose sections and cards.
@@ -87,7 +102,7 @@ The [Health Auto Export](https://apps.apple.com/app/health-auto-export-json-csv/
    ```bash
    HOST=0.0.0.0 SYNC_TOKEN=pick-a-long-secret npm start
    ```
-   When Coach is reachable from your network, other devices can only use the sync endpoint, and only with the token. The dashboard stays limited to this Mac.
+   With the token, other devices can only use the sync endpoint. To see the dashboard on a phone, pair it (see [On your phone](#on-your-phone)).
 2. In Health Auto Export create a **REST API** automation:
    - URL: `http://<your-mac-local-ip>:4242/api/ingest`
    - Header: `Authorization: Bearer pick-a-long-secret`
@@ -158,6 +173,7 @@ lib/importExport.js  streaming export.zip / export.xml importer
 lib/ingest.js        Health Auto Export JSON receiver
 lib/runImport.js     picks the importer for a file (also strong.js, csvImport.js, activityFile.js)
 lib/garminSync.js    Garmin Connect sync (garmin.js reads its JSON and export zip, fit.js its recordings)
+lib/phone.js         phone access: pairing, devices, addresses (qr.js draws the code)
 lib/records.js       daily goals, streaks, records
 lib/aggregate.js     samples → daily values
 lib/exporter.js      Markdown / CSV generation
@@ -166,4 +182,4 @@ public/              dashboard (vanilla JS, SVG charts)
 data/                your database and exports (git-ignored)
 ```
 
-Environment variables: `PORT` (default 4242), `HOST` (default 127.0.0.1), `SYNC_TOKEN`, `DATA_DIR`.
+Environment variables: `PORT` (default 4242), `PHONE_PORT` (default `PORT` + 1), `HOST` (default 127.0.0.1), `SYNC_TOKEN`, `DATA_DIR`.

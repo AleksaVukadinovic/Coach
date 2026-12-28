@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Coach">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icon-180.png">
   <title>Coach</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e34948'/><path d='M7 17h5l2-5 4 10 2-5h5' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
   <script src="/theme.js"></script>
@@ -22,6 +26,7 @@
     <div class="actions">
       <button class="btn ghost" id="btn-search" type="button" aria-label="Search and commands"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span class="lbl-wide">Search</span> <kbd>⌘K</kbd></button>
       <button class="btn ghost square" id="btn-appearance" type="button" aria-label="Appearance" title="Appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.400 0 2-.900 2-1.800 0-1.400-1.300-1.700-1.300-2.900 0-.900.700-1.500 1.700-1.500H17c2.400 0 4-1.600 4-4C21 6.400 17 3 12 3Z"/><circle cx="7.500" cy="11.500" r=".9"/><circle cx="10" cy="7.500" r=".9"/><circle cx="15" cy="7.500" r=".9"/></svg></button>
+      <button class="btn ghost square" id="btn-phone" type="button" aria-label="On your phone" title="On your phone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></button>
       <button class="btn ghost" id="btn-import">Import</button>
       <button class="btn primary" id="btn-claude">For Claude</button>
     </div>
@@ -368,7 +373,42 @@
     </div>
   </main>
 
+  <nav class="tabbar" id="tabbar" aria-label="Main pages"></nav>
   <div class="tooltip" id="tooltip" hidden></div>
+
+  <dialog id="more-dialog" aria-label="All pages">
+    <div class="more-pages" id="more-pages"></div>
+    <div class="more-actions">
+      <button class="btn" type="button" data-run="#btn-import">Import</button>
+      <button class="btn" type="button" data-run="#btn-claude">For Claude</button>
+      <button class="btn" type="button" data-run="#btn-appearance">Appearance</button>
+    </div>
+  </dialog>
+
+  <dialog id="phone-dialog">
+    <form method="dialog" class="dlg-head"><h3>On your phone</h3><button class="icon-btn" aria-label="Close">✕</button></form>
+    <p class="ph-error" id="ph-error" role="alert" hidden></p>
+    <div id="ph-on">
+      <p class="muted small">Open Coach on your phone over your Wi-Fi. Your data stays on this computer, and only phones you connect with a code can see it.</p>
+      <button class="btn primary" type="button" id="ph-enable">Turn on</button>
+    </div>
+    <div id="ph-live" hidden>
+      <div id="ph-pair" hidden>
+        <ol class="small">
+          <li>Put the phone on the same Wi-Fi as this computer.</li>
+          <li>Point its camera at this code and tap the link.</li>
+          <li>In Safari tap <b>Share → Add to Home Screen</b>.</li>
+        </ol>
+        <img class="ph-qr" id="ph-qr" alt="QR code that connects a phone">
+        <p class="muted small ph-center">Or type <code id="ph-code"></code> on the phone. The code works once, for 10 minutes.</p>
+      </div>
+      <p id="ph-new"><button class="btn primary" type="button" id="ph-newcode">New code</button> <span class="muted small">to connect a phone</span></p>
+      <p class="muted small" id="ph-address">Address: <code id="ph-url"></code><span id="ph-alt"></span></p>
+      <ul class="list" id="ph-devices"></ul>
+      <p class="muted small">Works while this computer is awake and Coach is running. Traffic on your Wi-Fi isn’t encrypted, so use this on a network you trust.</p>
+      <button class="link-btn" type="button" id="ph-disable">Turn off phone access</button>
+    </div>
+  </dialog>
 
   <dialog id="import-dialog">
     <form method="dialog" class="dlg-head"><h3>Import health data</h3><button class="icon-btn" aria-label="Close">✕</button></form>

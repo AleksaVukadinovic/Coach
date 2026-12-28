@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="referrer" content="no-referrer">
+  <title>Coach</title>
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/features.css">
+  <link rel="stylesheet" href="/themes.css">
+</head>
+<body>
+  <main class="pair">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 17h5l2-5 4 10 2-5h5" /></svg></span>
+    <h1>Coach</h1>
+    <p class="muted" id="msg" role="status">Opening…</p>
+    <form id="form" hidden>
+      <p class="muted">On your computer, open Coach, click the phone button and choose <b>New code</b>.</p>
+      <input type="text" id="code" placeholder="Code" aria-label="Pairing code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" required>
+      <button class="btn primary">Connect</button>
+    </form>
+  </main>
+  <script type="module" src="/pair.js"></script>
+</body>
+</html>

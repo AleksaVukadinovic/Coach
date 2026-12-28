@@ -13,12 +13,14 @@ import { sessionForWorkout, workoutIdsWithSets, renameExercise } from './lib/hev
 import { strengthOverview, exerciseDetail, setMuscle, monthlyReport, reportMonths, MUSCLES } from './lib/strength.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
 import { garminStatus, connectGarmin, disconnectGarmin, runGarminSync } from './lib/garminSync.js';
+import { phoneEnabled, setPhoneEnabled, newPairingCode, pairDevice, isPairedToken, removeDevice, deviceToken, deviceCookie, phoneStatus, manifest } from './lib/phone.js';
 import { trainingLoad } from './lib/load.js';
 import { buildCalendar } from './lib/calendar.js';
 import { goalProgress, setDailyGoals, records } from './lib/records.js';
 import { buildMarkdown, buildDailyCsv, buildWorkoutsCsv, buildStrengthCsv, writeExports, EXPORT_DIR } from './lib/exporter.js';
 
 const PORT = Number(process.env.PORT || 4242);
+const PHONE_PORT = Number(process.env.PHONE_PORT || PORT + 1);
 const HOST = process.env.HOST || '127.0.0.1';
 const SYNC_TOKEN = process.env.SYNC_TOKEN || '';
 const PUBLIC = path.join(import.meta.dirname, 'public');
@@ -45,14 +47,21 @@ async function readJson(req, limit = 256 << 20) {
   return text ? JSON.parse(text) : {};
 }
 
-// The dashboard has no login, so make sure only this Mac's own pages can use it:
+// This computer's own pages need no login, so make sure a request really comes from one:
 // a foreign Host header means DNS rebinding, a foreign Origin means another website is posting to us.
+// Everything else has to come from a paired phone (see lib/phone.js).
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 function isTrustedRequest(req) {
   if (!LOCAL_HOST.test(req.headers.host || '')) return false;
   const origin = req.headers.origin;
   return !origin || LOCAL_HOST.test(origin.replace(/^https?:\/\//, ''));
 }
+
+const isLocal = req => isLoopback(req.socket.remoteAddress) && isTrustedRequest(req);
+const isSameSite = req => !req.headers.origin || req.headers.origin.replace(/^https?:\/\//, '') === req.headers.host;
+
+// What a phone may load before it is paired: the pairing page and its looks, no data
+const PAIR_FILES = new Set(['/pair', '/pair.js', '/theme.js', '/app.css', '/features.css', '/themes.css', '/icon-180.png', '/icon-512.png']);
 
 const syncToken = (req, url) => req.headers.authorization?.replace(/^Bearer\s+/i, '') || req.headers['x-sync-token'] || url.searchParams.get('token');
 const isLoopback = addr => addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
@@ -64,7 +73,7 @@ function refreshExports() {
 const GARMIN_EVERY_MS = 3 * 3600e3;
 const syncGarminNow = () => { runGarminSync(refreshExports); };
 
-function meta() {
+function meta(remote) {
   const range = db.prepare('SELECT MIN(date) first, MAX(date) last, COUNT(DISTINCT date) days FROM daily').get();
   const present = new Set(db.prepare('SELECT DISTINCT metric FROM daily').all().map(r => r.metric));
   const last = kind => db.prepare('SELECT at, detail, days, workouts FROM imports WHERE kind = ? ORDER BY at DESC LIMIT 1').get(kind) || null;
@@ -72,6 +81,7 @@ function meta() {
     metrics: METRICS.filter(m => present.has(m.key)).map(({ key, label, unit, category, agg, better, decimals }) => ({ key, label, unit, category, agg, better, decimals })),
     categories: CATEGORIES,
     range,
+    remote, // opened from a paired phone rather than on this computer
     workouts: db.prepare('SELECT COUNT(*) n FROM workouts').get().n,
     lastExport: last('export'),
     lastSync: last('sync'),
@@ -85,11 +95,31 @@ function meta() {
   };
 }
 
-async function handleApi(req, res, url) {
+// Pairing and managing phones is only possible on this computer
+async function handlePhone(req, res, p) {
+  const device = /^\/api\/phone\/devices\/([\w-]+)$/.exec(p)?.[1];
+  if (p === '/api/phone' && req.method === 'PUT') { setPhoneEnabled(true); newPairingCode(); await listenForPhones(); }
+  else if (p === '/api/phone' && req.method === 'DELETE') { setPhoneEnabled(false); stopListeningForPhones(); }
+  else if (p === '/api/phone/code' && req.method === 'POST') newPairingCode();
+  else if (device && req.method === 'DELETE') removeDevice(device);
+  else if (p !== '/api/phone' || req.method !== 'GET') return send(res, 404, { error: 'Not found' });
+  return send(res, 200, phoneStatus(PHONE_PORT, phoneError));
+}
+
+async function pair(req, res) {
+  const { code, token: saved } = await readJson(req, 1e4);
+  const token = saved ? (isPairedToken(saved) ? saved : null) : pairDevice(code, req.headers['user-agent']);
+  if (!token) return send(res, 401, { error: saved ? 'This phone was disconnected. Enter a new code.' : 'That code is wrong or has expired.' });
+  const secure = req.headers['x-forwarded-proto'] === 'https';
+  return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': deviceCookie(token, secure) });
+}
+
+async function handleApi(req, res, url, local) {
   const p = url.pathname;
   const q = Object.fromEntries(url.searchParams);
 
-  if (p === '/api/meta') return send(res, 200, meta());
+  if (p === '/api/meta') return send(res, 200, meta(!local));
+  if (local && (p === '/api/phone' || p.startsWith('/api/phone/'))) return handlePhone(req, res, p);
 
   if (p === '/api/daily') {
     const rows = db.prepare(`SELECT date, metric, value FROM daily WHERE date BETWEEN ? AND ? AND ${VISIBLE} ORDER BY date`)
@@ -356,19 +386,25 @@ async function handleApi(req, res, url) {
   return send(res, 404, { error: 'Not found' });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+async function onRequest(req, res) {
   try {
-    // When exposed on the LAN (for phone sync), only the ingest endpoint is reachable from other devices.
-    if (!isLoopback(req.socket.remoteAddress)) {
-      if (url.pathname !== '/api/ingest' || !SYNC_TOKEN || syncToken(req, url) !== SYNC_TOKEN) return send(res, 403, { error: 'Forbidden' });
+    const url = new URL(req.url, 'http://localhost');
+    const local = isLocal(req);
+    const isSync = url.pathname === '/api/ingest' && SYNC_TOKEN && syncToken(req, url) === SYNC_TOKEN;
+    if (!local && !isSync) {
+      if (!phoneEnabled() || !isSameSite(req)) return send(res, 403, { error: 'Forbidden' });
+      if (url.pathname === '/api/phone/pair' && req.method === 'POST') return await pair(req, res);
+      if (!PAIR_FILES.has(url.pathname) && !isPairedToken(deviceToken(req))) {
+        if (path.extname(url.pathname) || url.pathname.startsWith('/api/')) return send(res, 401, { error: 'This device isn’t connected to Coach' });
+        return send(res, 302, '', 'text/plain', { Location: '/pair' });
+      }
     }
-    else if (!isTrustedRequest(req) && !(url.pathname === '/api/ingest' && SYNC_TOKEN && syncToken(req, url) === SYNC_TOKEN)) return send(res, 403, { error: 'Forbidden' });
-    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    if (url.pathname === '/manifest.webmanifest') return send(res, 200, manifest(local ? null : deviceToken(req)), 'application/manifest+json');
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url, local);
 
     // Page URLs like /workouts or /strength are handled by the app's router, so they all get index.html
     const isPage = url.pathname === '/' || !path.extname(url.pathname);
-    const rel = isPage ? 'index.html' : path.normalize(url.pathname).replace(/^[/\\]+/, '');
+    const rel = url.pathname === '/pair' ? 'pair.html' : isPage ? 'index.html' : path.normalize(url.pathname).replace(/^[/\\]+/, '');
     const file = path.join(PUBLIC, rel);
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found', 'text/plain');
     send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
@@ -376,10 +412,35 @@ const server = http.createServer(async (req, res) => {
     console.error(e);
     if (!res.headersSent) send(res, e.status || 500, { error: e.message });
   }
-});
+}
+const server = http.createServer(onRequest);
+
+// Phones connect to a port of their own, open only while phone access is on
+let phoneServer = null, phoneError = null;
+function listenForPhones() {
+  if (phoneServer) return;
+  phoneError = null;
+  phoneServer = http.createServer(onRequest);
+  return new Promise(resolve => {
+    phoneServer.once('error', e => {
+      phoneServer = null;
+      phoneError = e.code === 'EADDRINUSE' ? `Port ${PHONE_PORT} is in use by another program. Set PHONE_PORT to use a different one.` : e.message;
+      console.error(`Phone access: ${phoneError}`);
+      resolve();
+    });
+    phoneServer.listen(PHONE_PORT, () => { console.log(`Phone access is on, port ${PHONE_PORT}`); resolve(); });
+  });
+}
+function stopListeningForPhones() {
+  phoneServer?.close();
+  phoneServer?.closeAllConnections();
+  phoneServer = null;
+  phoneError = null;
+}
 
 server.listen(PORT, HOST, () => {
   refreshExports();
+  if (phoneEnabled()) listenForPhones();
   syncGarminNow();
   setInterval(syncGarminNow, GARMIN_EVERY_MS).unref();
   console.log(`Coach running at http://localhost:${PORT}`);
