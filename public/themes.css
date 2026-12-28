@@ -68,7 +68,7 @@
 
 /* Corners */
 :root[data-corners="sharp"] { --radius: 4px; }
-:root[data-corners="sharp"] :is(.btn, .seg, .seg button, .nav-link, .stat, .panel, .measure, .ex-card, .exercise, dialog, .drop, .preview, .callout, .logo, .wk-ico, .cal .day) { border-radius: 3px; }
+:root[data-corners="sharp"] :is(.btn, .seg, .seg button, .nav-link, .stat, .panel, .measure, .ex-card, .exercise, dialog, .source-ico, .preview, .callout, .logo, .wk-ico, .cal .day) { border-radius: 3px; }
 
 /* Density */
 :root[data-density="compact"] body { font-size: 13px; }

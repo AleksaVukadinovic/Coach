@@ -8,6 +8,7 @@ import { runImport } from './lib/runImport.js';
 import { flagSleepOutliers } from './lib/sleep.js';
 import { ingestHealthAutoExport } from './lib/ingest.js';
 import { garminStatus, connectGarmin, disconnectGarmin, runGarminSync } from './lib/garminSync.js';
+import { hevyConnection } from './lib/hevySync.js';
 import { phoneEnabled, setPhoneEnabled, newPairingCode, pairDevice, isPairedToken, removeDevice, deviceToken, deviceCookie, phoneStatus, manifest } from './lib/phone.js';
 import { writeExports } from './lib/exporter.js';
 
@@ -45,8 +46,16 @@ function refreshExports() {
   try { writeExports(); } catch (e) { console.error('Export refresh failed:', e); }
 }
 
-const GARMIN_EVERY_MS = 3 * 3600e3;
+const SYNC_EVERY_MS = 3 * 3600e3;
 const syncGarminNow = () => { runGarminSync(refreshExports); };
+
+// The key has a file of its own, so database backups don't contain it
+const HEVY_KEY = path.join(DATA_DIR, 'hevy-key');
+const hevy = hevyConnection({
+  read: () => { try { return fs.readFileSync(HEVY_KEY, 'utf8').trim() || null; } catch { return null; } },
+  write: key => { fs.writeFileSync(HEVY_KEY, key, { mode: 0o600 }); fs.chmodSync(HEVY_KEY, 0o600); },
+  remove: () => fs.rmSync(HEVY_KEY, { force: true }),
+}, { changed: refreshExports });
 
 // Pairing and managing phones is only possible on this computer
 async function handlePhone(req, res, p) {
@@ -95,6 +104,8 @@ async function handleServerApi(req, res, url, local) {
     else if (req.method === 'DELETE') disconnectGarmin();
     return send(res, 200, garminStatus());
   }
+
+  if (p === '/api/hevy') return send(res, 200, await hevy.handle(req.method, () => readJson(req, 1e5)));
 
   if (p === '/api/ingest' && req.method === 'POST') {
     const result = ingestHealthAutoExport(await readJson(req));
@@ -173,8 +184,9 @@ function stopListeningForPhones() {
 server.listen(PORT, HOST, () => {
   refreshExports();
   if (phoneEnabled()) listenForPhones();
-  syncGarminNow();
-  setInterval(syncGarminNow, GARMIN_EVERY_MS).unref();
+  const syncAll = () => { syncGarminNow(); hevy.sync(); };
+  syncAll();
+  setInterval(syncAll, SYNC_EVERY_MS).unref();
   console.log(`Coach running at http://localhost:${PORT}`);
   console.log(`Data: ${DATA_DIR}`);
   if (HOST !== '127.0.0.1') console.log(`Phone sync endpoint: http://<this-mac-ip>:${PORT}/api/ingest ${SYNC_TOKEN ? '(token required)' : '(disabled: set SYNC_TOKEN)'}`);

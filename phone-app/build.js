@@ -23,9 +23,10 @@ fs.copyFileSync(path.join(ROOT, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlit
 for (const f of fs.readdirSync(PUBLIC)) if (!/^pair\.|^index\.html$/.test(f)) fs.copyFileSync(path.join(PUBLIC, f), path.join(OUT, f));
 for (const f of ['worker.js', 'standalone.js']) fs.copyFileSync(path.join(HERE, f), path.join(OUT, f));
 
-// The page may only talk to its own site (plus the map library and tiles), so health data can't be sent away
+// The page may only talk to its own site (plus the map library and tiles, and Hevy to read workouts), so health
+// data can't be sent away
 const csp = ["default-src 'self'", "script-src 'self' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com", "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
-  "img-src 'self' data: blob: https://tile.openstreetmap.org https://cdnjs.cloudflare.com", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
+  "img-src 'self' data: blob: https://tile.openstreetmap.org https://cdnjs.cloudflare.com", "connect-src 'self' https://api.hevyapp.com", "object-src 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
 const replace = (html, from, to) => { if (!html.includes(from)) throw new Error(`index.html no longer has ${from}`); return html.replace(from, to); };
 let html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
 html = replace(html, '<html lang="en">', '<html lang="en" class="standalone">');

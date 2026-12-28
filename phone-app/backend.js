@@ -5,6 +5,10 @@ import fs from 'node:fs';
 import { db } from '../lib/db.js';
 import { handleApi } from '../lib/api.js';
 import { runImport } from '../lib/runImport.js';
+import { hevyConnection } from '../lib/hevySync.js';
+import { privateFile } from './privateFile.js';
+
+const hevy = hevyConnection(privateFile('hevy-key'));
 
 export async function request({ method, url, body }) {
   const { pathname } = new URL(url, 'http://coach');
@@ -18,6 +22,7 @@ export async function request({ method, url, body }) {
     end(content) { answer.body = content; },
   };
   try {
+    if (pathname === '/api/hevy') return { status: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await hevy.handle(method, () => JSON.parse(body))) };
     await handleApi(req, res, new URL(url, 'http://coach'));
   } catch (e) {
     console.error(e);

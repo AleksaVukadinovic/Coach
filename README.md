@@ -18,7 +18,7 @@ To try it on made-up data first, run `npm run demo` and open http://localhost:43
 
 ## On your phone, without a computer
 
-`docs/` is Coach as an app that runs entirely on the phone: the same code, with its database in the browser's private storage. The website only delivers the app. Your health data is never uploaded, and it works offline.
+`docs/` is Coach as an app that runs entirely on the phone: the same code, with its database in the browser's private storage. The website only delivers the app. Your health data is never uploaded, and it works offline. If you connect Hevy, the phone talks to Hevy directly.
 
 1. Once: on GitHub open **Settings → Pages**, choose the `main` branch and the `/docs` folder, and save.
 2. On the iPhone open `https://<your-github-name>.github.io/Coach/` in Safari, tap **Share → Add to Home Screen**, and open Coach from there. It needs iOS 17.4 or newer.
@@ -57,7 +57,9 @@ You can also import on the phone: export from Apple Health, choose **Save to Fil
 
 ## Getting data in
 
-Apple doesn't offer a web API for Health, so there are two ways to get data in:
+Click **Import** and pick where your data is. Hevy and Garmin connect directly: you paste a key once and Coach keeps up by itself. The others show the steps to a file. Files can also be dropped anywhere on the window.
+
+Apple doesn't offer a web API for Health, so there are two ways to get its data in:
 
 ### 1. Full export (do this first)
 
@@ -77,17 +79,23 @@ Re-importing is safe because each day+metric is replaced, never duplicated. Repe
 
 Hevy only sends Apple Health a summary of each workout: its title, duration and calories. To see every exercise and set:
 
-1. In Hevy go to **Profile → Settings → Export & Import Data → Export Workouts**, and save the CSV to your Mac.
-2. Drop the CSV on **Import**, or run `npm run import -- ~/Downloads/workouts.csv`.
+**Automatic (needs Hevy Pro).** Coach reads your workouts through [Hevy's API](https://api.hevyapp.com/docs/).
 
-Each Hevy session is matched to its Apple Health workout by start time, within 10 minutes. Click any workout to see its heart-rate trace, and, for strength sessions, its exercises, sets, RPE, volume and estimated 1RM. Re-export and re-import whenever you like.
+1. Create a key in [Hevy's API settings](https://hevy.com/settings?developer).
+2. In Coach click **Import → Hevy**, paste it and click **Connect**.
+
+The first import reads all your workouts. After that Coach picks up new, edited and deleted ones when it starts and every 3 hours while it runs; the phone app does so when you open it. The key is stored in `data/hevy-key` (on the phone, in the app's private storage), separately from the database, so backups don't contain it.
+
+**From a file.** In Hevy go to **Profile → Settings → Export & Import Data → Export Workouts**, then drop the CSV on **Import**, or run `npm run import -- ~/Downloads/workouts.csv`. You can switch between the two: workouts aren't doubled.
+
+Each Hevy session is matched to its Apple Health workout by start time, within 10 minutes. Click any workout to see its heart-rate trace, and, for strength sessions, its exercises, sets, RPE, volume and estimated 1RM.
 
 ### Garmin
 
 **Automatic (recommended).** Coach reads your data through Garmin's official [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api/), which is read-only.
 
 1. On the Garmin Connect website, open [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) and create a key.
-2. In Coach click **Import**, paste it under **Garmin Connect** and click **Connect**.
+2. In Coach click **Import → Garmin**, paste it and click **Connect**.
 
 The first sync goes back through your whole history and can take several minutes. After that Coach syncs when it starts and every 3 hours while it runs. Keys last 30 days to a year, depending on what you chose; use **Replace key** when yours runs out. The key is stored in `data/garmin-key`, separately from the database, so backups don't contain it.
 
@@ -188,6 +196,7 @@ lib/importExport.js  streaming export.zip / export.xml importer
 lib/ingest.js        Health Auto Export JSON receiver
 lib/runImport.js     picks the importer for a file (also strong.js, csvImport.js, activityFile.js)
 lib/garminSync.js    Garmin Connect sync (garmin.js reads its JSON and export zip, fit.js its recordings)
+lib/hevySync.js      Hevy sync (hevy.js reads its CSV and stores the sets)
 lib/phone.js         phone access: pairing, devices, addresses (qr.js draws the code)
 lib/records.js       daily goals, streaks, records
 lib/aggregate.js     samples → daily values

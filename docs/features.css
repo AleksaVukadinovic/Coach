@@ -119,12 +119,36 @@ dialog#cmd-dialog { padding: 0; width: min(560px, calc(100vw - 32px)); margin-to
 .chart.short { height: 180px; }
 .search-box { margin-bottom: 10px; }
 
-/* Garmin Connect, in the import dialog */
-.garmin { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
-.garmin h4 { margin: 0 0 4px; }
-.garmin p { margin: 0 0 10px; }
-.garmin-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.garmin-row input { flex: 1; min-width: 180px; }
+/* Import: choosing a source */
+.source-list { list-style: none; margin: 4px 0 12px; padding: 0; }
+.source-list li + li { border-top: 1px solid var(--border); }
+.source { display: flex; align-items: center; gap: 14px; width: 100%; padding: 11px 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.source:hover { background: var(--surface-2); }
+.source svg, #import-back svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.source-ico { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--surface-2); }
+.source:hover .source-ico { background: var(--surface); }
+.source-text { flex: 1; min-width: 0; }
+.source-text b { display: block; font-weight: 550; }
+.source-text span { font-size: 13px; color: var(--text-2); }
+.source svg.source-go { width: 18px; height: 18px; color: var(--text-3); }
+#import-dialog .dlg-head { gap: 6px; }
+#import-dialog .dlg-head h3 { flex: 1; }
+#import-back { display: inline-grid; place-items: center; margin-left: -8px; }
+#import-back[hidden] { display: none; }
+#import-dialog.over { outline: 2px dashed var(--text-3); outline-offset: -8px; }
+#import-source p { margin: 0 0 12px; }
+#import-source a:not(.btn) { color: inherit; }
+.source-steps { margin: 0 0 14px; padding-left: 22px; line-height: 1.5; }
+.source-steps li + li { margin-top: 6px; }
+.source-status:empty { display: none; }
+.source-status.bad { color: var(--bad); }
+.key-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.key-row[hidden] { display: none; }
+.key-row input { flex: 1; min-width: 180px; }
+.source-file { border-top: 1px solid var(--border); padding-top: 12px; }
+.source-file summary { cursor: pointer; }
+.source-file[open] summary { margin-bottom: 12px; }
+.empty .source-list { max-width: 520px; }
 
 /* Phone: pairing */
 .ph-qr { display: block; width: 220px; max-width: 100%; margin: 12px auto; border-radius: 12px; border: 1px solid var(--border); }

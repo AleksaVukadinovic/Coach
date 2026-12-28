@@ -1,5 +1,6 @@
 import { initShell, navIcon, applyLayout, highlights } from './shell.js';
 import { initPhone, renderTabs, markTab, applyDevice } from './phone.js';
+import { initSources } from './sources.js';
 import { initPages, resetPageCaches, renderDailyGoals, renderRecords, renderExplore } from './pages.js';
 
 const $ = s => document.querySelector(s);
@@ -1155,7 +1156,7 @@ async function openWorkout(id) {
       grid.append(card);
     }
   } else if (/strength|functional|core|hiit|cross/i.test(w.type) || /hevy/i.test(w.source || '')) {
-    box.innerHTML = `<div class="callout"><b>No exercise details yet.</b> Hevy only shares the summary with Apple Health. To see exercises and sets, export from Hevy (Profile → Settings → Export &amp; Import Data → Export Workouts) and drop the CSV on <b>Import</b>.</div>`;
+    box.innerHTML = `<div class="callout"><b>No exercise details yet.</b> Hevy only shares the summary with Apple Health. To see exercises and sets, <button class="link-btn" type="button" data-source="hevy">import from Hevy</button></div>`;
   } else box.innerHTML = '';
 
   if (!dlg.open) dlg.showModal();
@@ -2432,73 +2433,8 @@ $('#journal-form').addEventListener('submit', async e => {
 });
 resetJournalForm();
 
-// import
+// import (choosing a source is in sources.js)
 const importDlg = $('#import-dialog');
-const openImport = () => { $('#progress').hidden = true; importDlg.showModal(); $('#garmin-form').dataset.open = ''; loadGarmin(); };
-$('#btn-import').addEventListener('click', openImport);
-$('#btn-import-empty').addEventListener('click', openImport);
-if (window.coachLocal) $('#file').removeAttribute('accept'); // iOS greys out .fit and .db files otherwise
-$('#file').addEventListener('change', e => {
-  if (e.target.files.length) uploadFiles(e.target.files);
-  e.target.value = '';
-});
-const drop = $('#drop');
-['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('over')));
-drop.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
-addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => {
-  e.preventDefault();
-  const files = e.dataTransfer?.files;
-  if (files?.length && !importDlg.open) { openImport(); uploadFiles(files); }
-});
-
-// Garmin Connect: shows the connection and follows a running sync
-const GARMIN_STEPS = { daily: 'daily summaries', steps: 'steps', sleep: 'sleep', hrv: 'HRV', stress: 'stress', battery: 'Body Battery', vo2: 'VO₂ max', weight: 'weight', activities: 'activities', recordings: 'heart rate and routes' };
-let garminTimer = null, garminWasRunning = false;
-function showGarmin(g) {
-  const replacing = $('#garmin-form').dataset.open === '1';
-  $('#garmin-form').hidden = g.connected && !replacing;
-  $('#garmin-actions').hidden = !g.connected || replacing;
-  $('#garmin-sync').disabled = $('#garmin-disconnect').disabled = g.running;
-  let text = '';
-  if (g.running) {
-    const p = g.progress;
-    text = `Syncing ${GARMIN_STEPS[p?.step] || ''}${p?.of ? ` ${p.at} of ${p.of}` : ''}… ${(p?.values || 0).toLocaleString()} values, ${p?.workouts || 0} workouts so far. The first sync can take several minutes.`;
-  } else if (g.connected) {
-    text = g.error ? `Last sync failed: ${g.error}` : g.lastSync ? `Connected. Synced ${ago(g.lastSync)}, and again every 3 hours while Coach is running.` : 'Connected.';
-    if (!g.error && g.result?.waiting) text += ` Heart rate and routes for ${g.result.waiting} older activities follow in the next syncs.`;
-    if (!g.error && g.result?.warnings.length) text += ` Some data couldn’t be read (${g.result.warnings.slice(0, 3).join('; ')}).`;
-  }
-  $('#garmin-status').textContent = text;
-  clearTimeout(garminTimer);
-  if (g.running) garminTimer = setTimeout(loadGarmin, 1000);
-  else if (garminWasRunning) load();
-  garminWasRunning = g.running;
-}
-async function garminRequest(method, body) {
-  try {
-    const r = await fetch('/api/garmin', { method, body: body && JSON.stringify(body) });
-    const g = await r.json();
-    if (!r.ok) throw new Error(g.error);
-    if (method === 'PUT') { $('#garmin-key').value = ''; $('#garmin-form').dataset.open = ''; }
-    showGarmin(g);
-  } catch (e) {
-    $('#garmin-status').textContent = e.message;
-  }
-}
-const loadGarmin = () => garminRequest('GET');
-$('#garmin-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  $('#garmin-connect').disabled = true;
-  $('#garmin-status').textContent = 'Checking the key with Garmin…';
-  await garminRequest('PUT', { key: $('#garmin-key').value });
-  $('#garmin-connect').disabled = false;
-});
-$('#garmin-sync').addEventListener('click', () => garminRequest('POST'));
-$('#garmin-disconnect').addEventListener('click', () => garminRequest('DELETE'));
-$('#garmin-newkey').addEventListener('click', () => { $('#garmin-form').dataset.open = '1'; loadGarmin().then(() => $('#garmin-key').focus()); });
-
 function setProgress(pct, text) {
   $('#progress').hidden = false;
   $('#progress-bar').style.width = `${pct}%`;
@@ -2635,11 +2571,12 @@ async function copy(text, msg) {
 $('#copy-md').addEventListener('click', () => copy(markdown, 'Summary copied'));
 $('#copy-prompt').addEventListener('click', () => copy(coachPrompt() + markdown, 'Copied with coach prompt'));
 
-export { $, el, esc, api, download, svg, fmtNum, fmtDay, addDays, showTip, hideTip, toast, store, meta, page, range, PAGES, navigate, setRange, setFocus, showPage, openWorkout, niceTicks, catColor, loadRange };
+export { $, el, esc, api, download, svg, fmtNum, fmtDay, addDays, showTip, hideTip, toast, store, meta, page, range, PAGES, navigate, setRange, setFocus, showPage, openWorkout, niceTicks, catColor, loadRange, ago };
 
 initShell();
 initPhone();
 initPages();
+initSources({ load, upload: uploadFiles });
 load().catch(e => {
   const offline = !window.coachLocal && (location.protocol === 'file:' || e instanceof TypeError);
   $('#status').textContent = offline ? 'Server not running. Run “npm start”, then open http://localhost:4242' : `Error: ${e.message}`;
